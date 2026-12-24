@@ -69,35 +69,125 @@ BharatReady does not follow links such as `/logout` or `/delete`, and it blocks 
 
 Exit codes: `0` passed, `1` found problems, `2` some pages could not be checked.
 
+## Look behind menus and dialogs
+
+```
+uv run bharatready check "https://example.in/{lang}/" --explore
+```
+
+`--explore` also opens menus, tabs and dialogs. It finds them once in the original language, then repeats the same clicks in every other language.
+
+Nothing on your site should change while it clicks:
+
+- Requests that could change data are blocked in the browser, including WebSocket messages and addresses such as `?action=delete`.
+- Buttons with labels such as "Delete" or "भुगतान करें" are not clicked, and forms are not submitted.
+- Confirmation boxes are always declined.
+
+A site can still change data on an ordinary-looking GET address, which no tool can recognise. Use a test copy of your site if you can.
+
+**Pages behind a login.** Sign in yourself in a normal window, including any one-time code:
+
+```
+uv run bharatready login "https://example.in/login"
+uv run bharatready check "https://example.in/{lang}/" --explore --session bharatready-session.json
+```
+
+BharatReady never sees your password, but the saved file works like one. Use a test account, never commit the file, and delete it afterwards.
+
+## Repair layout problems
+
+```
+uv run bharatready check "https://example.in/{lang}/" --fix --source-dir path/to/your/code
+```
+
+`--fix` tries small CSS changes for cut-off text and clipped letters. It keeps one only if the problem is gone, no text is lost or covered, and the page does not scroll sideways. Then it opens every page again with all the repairs together.
+
+Each rule applies to one language, such as `.button:lang(ta)`, so your original pages stay the same. You get `fixes.css` and, with `--source-dir`, a `fixes.patch` to review and apply with `git apply`. Your files are never edited.
+
+## Check what the translations say
+
+Numbers and words such as "not" are compared with the English on every run. Two more checks are optional.
+
+**Your approved words.** List them in a CSV file with the columns `term`, `lang`, `approved`, `avoid` and `notes`. Separate several words with `|`. [Example](apps/demo-shop/glossary.csv).
+
+```
+uv run bharatready check "https://example.in/{lang}/" --glossary glossary.csv
+```
+
+**Meaning.** `--meaning` compares each text with its English using [LaBSE](https://huggingface.co/sentence-transformers/LaBSE), a free model. It downloads about 0.5 GB once and then runs on your computer, so your text is not sent anywhere. Its results only ever say "needs review". Outside this repository, install `bharatready[meaning]`.
+
+**Back-translation.** `--back-translate` does the same, and also translates each text back to English with [IndicTrans2](https://huggingface.co/ai4bharat/indictrans2-indic-en-dist-200M), a free model from AI4Bharat. It is slower but catches more, and the report shows the English, so you can judge a text in a language you do not read. It also runs on your computer. To set it up:
+
+1. Accept the model's terms on its page. This shares your Hugging Face username and email with AI4Bharat.
+2. Sign in with `hf auth login`.
+3. Install `bharatready[back-translation]`. The model is a 0.9 GB download.
+
+You can also check translation files without opening a browser:
+
+```
+uv run bharatready files "locales/{lang}.json" --langs hi,ta --glossary glossary.csv
+```
+
 ## How accurate is it?
 
 Held-out half of the planted-bug benchmark, 24 December 2026, Chromium 161 on Linux with Noto fonts. Recall is how many bugs were caught. Precision is how many reports were real.
 
 | Check | Language | Bugs | Look-alikes | Recall (95% range) | Precision (95% range) |
 |---|---|---|---|---|---|
+| Clipped letters | Bengali | 5 | 84 | 100.0% (57%–100%) | 100.0% (57%–100%) |
 | Clipped letters | Hindi | 42 | 71 | 100.0% (92%–100%) | 100.0% (92%–100%) |
 | Clipped letters | Tamil | 91 | 52 | 100.0% (96%–100%) | 100.0% (96%–100%) |
+| Cut-off text | Bengali | 90 | 49 | 100.0% (96%–100%) | 100.0% (96%–100%) |
 | Cut-off text | Hindi | 84 | 46 | 100.0% (96%–100%) | 98.8% (94%–100%) |
 | Cut-off text | Tamil | 84 | 49 | 100.0% (96%–100%) | 100.0% (96%–100%) |
+| Wrong format | Bengali | 17 | 9 | 100.0% (82%–100%) | 100.0% (82%–100%) |
 | Wrong format | Hindi | 17 | 11 | 100.0% (82%–100%) | 100.0% (82%–100%) |
 | Wrong format | Tamil | 21 | 14 | 100.0% (85%–100%) | 100.0% (85%–100%) |
+| Raw placeholder | Bengali | 24 | 7 | 100.0% (86%–100%) | 100.0% (86%–100%) |
 | Raw placeholder | Hindi | 29 | 8 | 100.0% (88%–100%) | 100.0% (88%–100%) |
 | Raw placeholder | Tamil | 40 | 9 | 100.0% (91%–100%) | 100.0% (91%–100%) |
+| Missing font | Bengali | 11 | 7 | 100.0% (74%–100%) | 100.0% (74%–100%) |
 | Missing font | Hindi | 10 | 6 | 100.0% (72%–100%) | 100.0% (72%–100%) |
 | Missing font | Tamil | 14 | 6 | 100.0% (78%–100%) | 100.0% (78%–100%) |
+| Not translated | Bengali | 16 | 13 | 100.0% (81%–100%) | 100.0% (81%–100%) |
 | Not translated | Hindi | 17 | 17 | 100.0% (82%–100%) | 100.0% (82%–100%) |
 | Not translated | Tamil | 20 | 16 | 100.0% (84%–100%) | 100.0% (84%–100%) |
 
-It also raised no false alarms on 48 views of clean pages, on phone and desktop sizes.
+It also raised no false alarms on 72 views of clean pages, on phone and desktop sizes.
 
 These bugs were planted by this project in its own demo shop, so expect lower scores on real sites. [How the benchmark works](docs/BENCHMARK.md).
 
+### Repairs
+
+Held-out half, 348 layout bugs where text was really hidden. After each repair, a separate judge draws the page and looks for text that is still missing.
+
+| Problem | Repaired and confirmed |
+|---|---|
+| Clipped letters | 137 of 138 |
+| Cut-off text | 210 of 210 |
+
+### Meaning
+
+Held-out half of 252 labelled pairs in Hindi, Tamil and Bengali: 63 wrong translations and 63 right ones.
+
+| Check | Wrong ones caught | Right ones flagged |
+|---|---|---|
+| Numbers and "not" only (always on) | 12 of 63 | 0 of 63 |
+| With `--meaning` | 46 of 63 | 6 of 63 |
+| With `--back-translate` | 54 of 63 | 5 of 63 |
+
+On the demo shop's own correct texts, `--meaning` questioned 17 of 98 and `--back-translate` 21 of 147, mostly short ones. Treat it as a list for a person to look through. [Details](docs/BENCHMARK.md#meaning).
+
 ## Known limits
+
+- The English and translated pages are matched by position. Text that sits in a different place is not compared.
 
 - Text inside iframes and shadow DOM is not checked.
 - Overlapping elements are not detected.
-- WebSocket messages are not blocked, only ordinary requests.
-- Tests cover Hindi and Tamil. Other Indian scripts are only checked for fonts.
+- WebSocket messages are blocked only with `--explore`.
+- Letters cut by rounded corners are not detected.
+- Repairs cover layout only. Wording, formats and fonts are reported but not repaired.
+- Tests cover Hindi, Tamil and Bengali. Other Indian scripts are only checked for fonts.
 
 ## Development
 

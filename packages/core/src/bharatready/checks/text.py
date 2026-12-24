@@ -72,7 +72,7 @@ _CODEISH = re.compile(r"\b(?=[\w-]*\d)[\w-]+\b|(?<!\w)[#@]\w+")
 PLACEHOLDER = re.compile(
     r"""\{\{[^{}]*\}\}            # {{count}}
       | \$\{[^{}]*\}              # ${name}
-      | \{\s*[A-Za-z_]\w*\s*\}      # {name}
+      | \{\s*[A-Za-z_\u0900-\u0d7f][\w\u0900-\u0d7f]*\s*\}      # {name} or {नाम}
       | \{\s*\w+\s*,\s*(?:plural|select|selectordinal|number|date|time)\b   # {n, plural, ...}
       | \{\d+\}                   # {0}
       | %\(\w+\)[sd]              # %(name)s

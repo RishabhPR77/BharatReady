@@ -12,10 +12,10 @@ COPY evals/pyproject.toml evals/
 RUN uv sync --locked --no-install-workspace
 
 # The browser version comes from uv.lock. Without the Noto fonts, every Hindi or
-# Tamil page would look broken. Playwright's bundled Node needs libatomic1.
+# Tamil page would look broken. Playwright's bundled Node needs libatomic1. The tests use git.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        fonts-noto-core fonts-noto-ui-core libatomic1 \
+        fonts-noto-core fonts-noto-ui-core libatomic1 git \
     && playwright install --with-deps --only-shell chromium \
     && rm -rf /var/lib/apt/lists/*
 

@@ -56,6 +56,14 @@ def save_baseline(temp: Path, out: dict[str, str]) -> None:
     (folder / "report.json").write_bytes(Path(out["json"]).read_bytes())
 
 
+def test_explore_and_fix_settings(temp: Path, base: str, tmp_path: Path) -> None:
+    url = base.partition("{lang}")[0] + "{lang}/widgets"
+    more = {"BR_EXPLORE": "true", "BR_FIX": "true", "BR_SOURCE_DIR": str(tmp_path)}
+    out, log = check(temp, url, "pull_request", **more)
+    assert out["result"] == "problems" and "1 of 1 layout problems have a tested repair" in log
+    assert (Path(out["json"]).parent / "fixes.css").is_file()
+
+
 def test_clean_pull_request_passes(temp: Path, base: str) -> None:
     out, _ = check(temp, base, "pull_request")
     assert (out["code"], out["result"]) == ("0", "passed")

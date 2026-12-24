@@ -18,6 +18,7 @@ jobs:
       - run: >
           docker run --rm --ipc=host -v "$PWD/results:/results" bharatready:ci
           bharatready-bench --split test --workers 4 --out /results
+      - run: docker run --rm --ipc=host bharatready:ci bharatready-fix-bench --split test --workers 4
       - if: always()
         run: cat results/results.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()

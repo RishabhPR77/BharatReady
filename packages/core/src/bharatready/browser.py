@@ -8,19 +8,32 @@ import sys
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from importlib.resources import files
+from pathlib import Path
 
 from playwright.async_api import Browser, BrowserContext, Page, Route, async_playwright
 
 from bharatready.languages import Language
 from bharatready.models import TextItem
+from bharatready.urls import unsafe_url
 
 PHONE = (360, 800)
-COLLECT_JS = files("bharatready").joinpath("collect.js").read_text("utf-8")
+
+
+def script(name: str) -> str:
+    """A script to run in the page, with the shared selector code filled in."""
+    folder = files("bharatready")
+    shared = folder.joinpath("selectors.js").read_text("utf-8")
+    return folder.joinpath(name).read_text("utf-8").replace("/*SELECTORS*/", shared)
+
+
+COLLECT_JS = script("collect.js")
+# Requests that page code or a click can start, unlike images and styles.
+_PROGRAM_REQUESTS = frozenset({"document", "xhr", "fetch", "eventsource", "ping", "other"})
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 @asynccontextmanager
-async def launch() -> AsyncIterator[Browser]:
+async def launch(headless: bool = True) -> AsyncIterator[Browser]:
     """Start Chromium. BHARATREADY_CHANNEL=msedge uses an installed browser instead."""
     env = dict(os.environ)
     if sys.platform == "linux":
@@ -29,6 +42,7 @@ async def launch() -> AsyncIterator[Browser]:
         browser = await p.chromium.launch(
             channel=os.environ.get("BHARATREADY_CHANNEL") or None,
             env={**env},
+            headless=headless,
         )
         try:
             yield browser
@@ -45,14 +59,22 @@ async def open_context(
     cookie: tuple[str, str] | None = None,
     allow_requests: Sequence[str] = (),
     blocked: list[str] | None = None,
+    session: Path | None = None,
+    clicking: bool = False,
 ) -> AsyncIterator[BrowserContext]:
-    """A clean profile for one language that cannot change data on the site."""
+    """A clean profile for one language that cannot change data on the site.
+
+    session is a signed-in session saved by "bharatready login". clicking adds stricter
+    rules, because a click can start requests that following links never would.
+    """
     context = await browser.new_context(
         locale=lang.locale,
         timezone_id="Asia/Kolkata",
         viewport={"width": viewport[0], "height": viewport[1]},
         reduced_motion="reduce",
         service_workers="block",
+        storage_state=session,
+        accept_downloads=False,
     )
     if cookie:
         name, url = cookie
@@ -61,7 +83,10 @@ async def open_context(
 
     async def guard(route: Route) -> None:
         request = route.request
-        if request.method in SAFE_METHODS or any(p.search(request.url) for p in allowed):
+        safe = request.method in SAFE_METHODS and not (
+            clicking and request.resource_type in _PROGRAM_REQUESTS and unsafe_url(request.url)
+        )
+        if safe or any(p.search(request.url) for p in allowed):
             await route.fallback()
             return
         if blocked is not None:
@@ -69,6 +94,9 @@ async def open_context(
         await route.abort("blockedbyclient")
 
     await context.route("**/*", guard)
+    if clicking:
+        # Answered here and never connected, so no message reaches the server.
+        await context.route_web_socket("**/*", lambda _: None)
     try:
         yield context
     finally:

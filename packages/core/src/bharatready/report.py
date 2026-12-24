@@ -17,6 +17,8 @@ KIND_NAMES = {
     "untranslated": "Not translated",
     "format": "Wrong format",
     "placeholder": "Raw placeholder",
+    "meaning": "Meaning",
+    "glossary": "Glossary",
 }
 SEVERITY_NAMES = {"breaks": "Breaks", "warning": "Warning", "needs_review": "Needs review"}
 

@@ -111,16 +111,16 @@ def shop() -> Iterator[ThreadingHTTPServer]:
 
 async def test_clean_shop_end_to_end(shop: ThreadingHTTPServer, tmp_path: Path) -> None:
     url = f"http://127.0.0.1:{shop.server_port}/{{lang}}/"
-    report = await run(Options(url=url, languages=["hi", "ta"], out=tmp_path))
+    report = await run(Options(url=url, languages=["hi", "ta", "bn"], out=tmp_path))
     assert report.issues == [] and report.errors == []
-    assert report.pages_checked == 24  # 8 pages in 3 languages
+    assert report.pages_checked == 32  # 8 pages in 4 languages
     assert "Nothing found" in write_report(report, tmp_path).read_text("utf-8")
 
 
 async def test_page_that_does_not_load_is_an_error(shop: ThreadingHTTPServer) -> None:
     url = f"http://127.0.0.1:{shop.server_port}/{{lang}}/"
-    report = await run(Options(url=url, languages=["bn"], max_pages=1))
-    assert [e.lang for e in report.errors] == ["bn"]
+    report = await run(Options(url=url, languages=["mr"], max_pages=1))
+    assert [e.lang for e in report.errors] == ["mr"]
 
 
 async def test_source_language_is_the_control(shop: ThreadingHTTPServer, tmp_path: Path) -> None:

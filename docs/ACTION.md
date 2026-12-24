@@ -56,6 +56,10 @@ The comment links to an HTML report with a screenshot of every problem. Viewing 
 | `max-pages` | `50` | Most pages per language |
 | `cookie` | | Name of the cookie that stores the language |
 | `keep` | | Words that should stay in English |
+| `glossary` | | CSV file of approved words in your repository |
+| `explore` | `false` | Also open menus, tabs and dialogs |
+| `fix` | `false` | Try layout repairs. Working ones appear in the comment, and in the data download as `fixes.css` and `fixes.patch` |
+| `source-dir` | `.` | Your site's code, used to name the file and line |
 | `allow-requests` | | POST addresses that are safe to call, one pattern per line |
 | `wait-seconds` | `60` | How long to wait for the site to start |
 | `name` | `site` | Set this if you check several sites in one repository |

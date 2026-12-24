@@ -20,12 +20,12 @@
   .breaks { color: var(--breaks) } .warning { color: var(--warning) } .needs_review { color: var(--needs_review) }
   .tag { font-weight: 650 } blockquote { margin: 8px 0; font-size: 18px; overflow-wrap: anywhere }
   img { display: block; max-width: 100%; max-height: 320px; margin-top: 12px; border: 1px solid var(--line); border-radius: 4px }
-  code { font-size: 13px; overflow-wrap: anywhere } a { color: inherit }
+  pre { white-space: pre-wrap; margin: 4px 0 } code { font-size: 13px; overflow-wrap: anywhere } a { color: inherit }
 </style>
 </head>
 <body><main>
   <h1>BharatReady report</h1>
-  <p class="soft">{{ report.url }} · {{ report.pages_checked }} page views · {{ report.seconds }}s · {{ report.started_at }}</p>
+  <p class="soft">{{ report.url }} · {{ report.pages_checked }} {{ report.unit }}s · {{ report.seconds }}s · {{ report.started_at }}</p>
   <h2>{{ new|length }} issue{{ "" if new|length == 1 else "s" }} {{ "introduced by this change" if report.has_baseline else "caused by translation" }}</h2>
   <div class="scroll"><table>
     <tr><th>Language</th>{% for k in kinds.values() %}<th>{{ k }}</th>{% endfor %}</tr>
@@ -36,10 +36,14 @@
   <article>
     <p><span class="tag {{ i.severity }}">{{ severities[i.severity] }}</span> · {{ kinds[i.kind] }} · {{ name(i.lang) }}</p>
     <blockquote lang="{{ i.lang }}">{{ i.text }}</blockquote>
+    {% if i.english %}<p class="soft">English: {{ i.english }}</p>{% endif %}
     <p>{{ i.detail }}</p>
-    <p class="soft"><a href="{{ i.page }}">{{ i.page }}</a>{% if i.pages|length > 1 %} and {{ i.pages|length - 1 }} more{% endif %}</p>
-    <code>{{ i.selector }}</code>
+    <p class="soft">{% if report.unit == "string" %}{{ i.page }}{% else %}<a href="{{ i.page }}">{{ i.page }}</a>{% endif %}{% if i.pages|length > 1 %} and {{ i.pages|length - 1 }} more{% endif %}</p>
+    {% if i.steps %}<p class="soft">After clicking: {{ i.steps|join(" › ") }}</p>{% endif %}
+    <code>{{ i.selector }}</code>{% if i.source %} <span class="soft">in</span> <code>{{ i.source }}</code>{% endif %}
     {% if i.screenshot %}<img loading="lazy" src="{{ image(i.screenshot) }}" alt="Screenshot of the affected text">{% endif %}
+    {% if i.fix and i.fix.verified %}<p class="tag">Tested repair</p><pre><code>{{ i.fix.css }}</code></pre>
+    {% if i.fix.screenshot %}<img loading="lazy" src="{{ image(i.fix.screenshot) }}" alt="The same text with the repair">{% endif %}{% endif %}
   </article>
   {% endmacro %}
   {% for i in new %}{{ card(i) }}{% else %}<p>{{ "No new issues." if known else "Nothing found. Every page passed every check." }}</p>{% endfor %}
@@ -50,6 +54,8 @@
   {% for i in old %}{{ card(i) }}{% endfor %}{% endif %}
   {% if report.errors %}<h2>Pages that did not load</h2>
   {% for e in report.errors %}<p>{{ name(e.lang) }} · {{ e.page }}: {{ e.error }}</p>{% endfor %}{% endif %}
+  {% if report.skipped %}<h2>Clicks that could not be repeated</h2>
+  {% for e in report.skipped %}<p>{{ name(e.lang) }} · {{ e.page }}: {{ e.error }}</p>{% endfor %}{% endif %}
   {% if report.blocked_requests %}<h2>Requests blocked for safety</h2>
   {% for b in report.blocked_requests %}<p><code>{{ b }}</code></p>{% endfor %}{% endif %}
 </main></body></html>

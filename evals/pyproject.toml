@@ -3,10 +3,12 @@ name = "bharatready-evals"
 version = "0.1.0"
 description = "Planted-bug benchmark for BharatReady"
 requires-python = ">=3.11"
-dependencies = ["bharatready", "demo-shop", "pillow>=11"]
+dependencies = ["bharatready[meaning]", "demo-shop", "pillow>=11"]
 
 [project.scripts]
 bharatready-bench = "bharatready_evals.bench:main"
+bharatready-meaning-bench = "bharatready_evals.meaning:main"
+bharatready-fix-bench = "bharatready_evals.fixing:main"
 
 [build-system]
 requires = ["hatchling"]

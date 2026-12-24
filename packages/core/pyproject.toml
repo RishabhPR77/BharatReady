@@ -6,6 +6,23 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["playwright>=1.49", "pydantic>=2.9", "typer>=0.15", "jinja2>=3.1"]
 
+[project.optional-dependencies]
+# tokenizers 1.0 removed functions used here.
+meaning = [
+    "huggingface-hub>=0.30",
+    "numpy>=1.26",
+    "onnxruntime>=1.20",
+    "safetensors>=0.4",
+    "tokenizers>=0.20,<1",
+]
+# IndicTrans2's own code was written for this older transformers.
+back-translation = [
+    "bharatready[meaning]",
+    "sentencepiece>=0.2",
+    "torch>=2.4",
+    "transformers>=4.46,<4.47",
+]
+
 [project.scripts]
 bharatready = "bharatready.cli:main"
 

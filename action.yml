@@ -24,6 +24,18 @@ inputs:
   keep:
     description: "Words that should stay in English, separated by commas"
     default: ""
+  glossary:
+    description: "CSV file of approved words in your repository"
+    default: ""
+  explore:
+    description: "Also open menus, tabs and dialogs by clicking"
+    default: "false"
+  fix:
+    description: "Try layout repairs, and show the ones that work"
+    default: "false"
+  source-dir:
+    description: "Folder with your site's code, to name the file each problem is in"
+    default: "."
   allow-requests:
     description: "Patterns of POST addresses that are safe to call, one per line"
     default: ""
@@ -81,6 +93,10 @@ runs:
         BR_MAX_PAGES: ${{ inputs.max-pages }}
         BR_COOKIE: ${{ inputs.cookie }}
         BR_KEEP: ${{ inputs.keep }}
+        BR_GLOSSARY: ${{ inputs.glossary }}
+        BR_EXPLORE: ${{ inputs.explore }}
+        BR_FIX: ${{ inputs.fix }}
+        BR_SOURCE_DIR: ${{ inputs.source-dir }}
         BR_ALLOW_REQUESTS: ${{ inputs.allow-requests }}
         BR_WAIT: ${{ inputs.wait-seconds }}
         BR_NAME: ${{ inputs.name }}
@@ -98,7 +114,10 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: bharatready-${{ inputs.name }}-data
-        path: ${{ steps.check.outputs.json }}
+        path: |
+          ${{ steps.check.outputs.json }}
+          ${{ runner.temp }}/bharatready-${{ inputs.name }}/fixes.css
+          ${{ runner.temp }}/bharatready-${{ inputs.name }}/fixes.patch
         overwrite: true
 
     - name: Write the summary and comment

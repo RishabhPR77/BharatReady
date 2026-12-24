@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 from collections import defaultdict
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -123,11 +124,12 @@ async def run(variants: list[Variant], workers: int) -> tuple[list[Result], int,
             results.append(await _run_one(pages[v.lang], base, v))
 
     async with launch() as browser:
-        async with (
-            open_context(browser, get_language("hi")) as hi,
-            open_context(browser, get_language("ta")) as ta,
-        ):
-            await asyncio.gather(*(worker({"hi": hi, "ta": ta}) for _ in range(workers)))
+        async with AsyncExitStack() as stack:
+            contexts = {
+                lang: await stack.enter_async_context(open_context(browser, get_language(lang)))
+                for lang in LANGS
+            }
+            await asyncio.gather(*(worker(contexts) for _ in range(workers)))
         clean_count, clean_issues = await _clean_pages(browser, base)
         version = browser.version
     server.shutdown()

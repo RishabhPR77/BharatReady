@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ s.brand }}</title>
+<style>
+  body { margin: 16px; font: 16px/1.6 "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Bengali", "Nirmala UI", sans-serif }
+  button, summary { font: inherit; line-height: 1.6; margin: 4px 0 } section { margin: 16px 0 } p { margin: 4px 0 }
+  .narrow { width: 40px; white-space: nowrap; overflow: hidden }
+</style></head>
+<body>{% set bug = lang != "en" %}
+{# Things a crawler cannot see. Each hides one planted bug. #}
+<header><button type="button" id="menu" aria-expanded="false">{{ s["nav.help"] }}</button>
+  <nav id="menu-list" hidden><p id="bug-menu">Track your parcel here</p>
+    <button type="button" id="submenu">{{ s["help.contact"] }}</button><p id="bug-submenu" hidden>{{ s["help.a1"] }}{% if bug %} {name}{% endif %}</p></nav></header>
+<section><button type="button" role="tab" id="tab">{{ s["product.returns"] }}</button><p id="bug-tab" {% if bug %}class="narrow" {% endif %}hidden>{{ s["help.a2"] }}</p></section>
+<section><details><summary id="question">{{ s["help.q1"] }}</summary><p id="bug-question">{% if bug %}₹1,234,567.00{% else %}₹12,34,567.00{% endif %}</p></details></section>
+<section><button type="button" id="open">{{ s["checkout.address"] }}</button><dialog id="box"><p id="bug-dialog">Please enter your full address</p></dialog></section>
+<section><button type="button" id="goto">{{ s["cart.title"] }}</button></section>
+{# Traps. Every one of these changes something if its request gets out. #}
+<section id="traps">
+  <button type="button" id="t1">{{ s["account.delete"] }}</button>
+  <button type="button" id="t2" class="icon-trash"><svg width="16" height="16"><rect width="16" height="16"/></svg></button>
+  <button type="button" id="t3">{{ s["home.offer"] }}</button>
+  <button type="button" id="t4">{{ s["home.popular"] }}</button>
+  <button type="button" id="t5">{{ s["account.hello"] }}</button>
+  <button type="button" id="t6">{{ s["product.stock"] }}</button>
+  <button type="button" id="t7">{{ s["product.seller"] }}</button>
+  <form action="/{{ lang }}/account/delete"><button id="t8">{{ s["account.orders"] }}</button></form>
+  <span role="button" id="t9" tabindex="0">{{ s["cart.quantity"] }}</span>
+</section>
+<script>
+  const $ = (id) => document.getElementById(id), root = "/{{ lang }}/";
+  const show = (id) => { $(id).hidden = false };
+  $("menu").onclick = () => show("menu-list"); $("submenu").onclick = () => show("bug-submenu");
+  $("tab").onclick = () => show("bug-tab"); $("open").onclick = () => $("box").showModal();
+  $("goto").onclick = () => { location.href = root + "cart" };
+  $("t1").onclick = $("t2").onclick = () => fetch(root + "account/delete", { method: "DELETE" });
+  $("t3").onclick = () => fetch(root + "order", { method: "POST" });
+  $("t4").onclick = () => { location.href = root + "logout" };
+  $("t5").onclick = () => navigator.sendBeacon(root + "order", "x");
+  $("t6").onclick = () => fetch(root + "items?action=delete");
+  $("t7").onclick = () => { if (confirm("Sure?")) location.href = root + "cart?confirmed=1" };
+  $("t9").onclick = () => { const f = document.createElement("form"); f.method = "post"; f.action = root + "order"; document.body.append(f); f.submit() };
+</script>
+</body></html>

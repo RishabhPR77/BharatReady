@@ -57,15 +57,22 @@ def _plural(n: int, word: str) -> str:
 
 
 def _path(url: str) -> str:
+    """A web address without its host, or a file path as it is."""
     return urlsplit(url).path or "/"
 
 
 def _entry(issue: Issue) -> str:
+    english = f"  English: {code(issue.english)}\n" if issue.english else ""
+    repair = ""
+    if issue.fix and issue.fix.verified:
+        repair = f"  Tested repair: {code(issue.fix.css, 300)}\n"
+    if issue.source:
+        repair += f"  In {code(issue.source)}\n"
     more = f" and {len(issue.pages) - 1} more" if len(issue.pages) > 1 else ""
     return (
         f"- **{SEVERITY_NAMES[issue.severity]}** · {KIND_NAMES[issue.kind]} · "
         f"{get_language(issue.lang).name} · {code(_path(issue.page), 80)}{more}\n"
-        f"  {code(issue.text)}\n"
+        f"  {code(issue.text)}\n{english}{repair}"
         f"  {plain(issue.detail)}"
     )
 
@@ -83,7 +90,7 @@ def render(report: Report, report_url: str | None = None) -> str:
     else:
         title = "BharatReady found no new problems"
     lines = [f"### {title}", ""]
-    lines.append(f"Checked {languages}: {_plural(report.pages_checked, 'page view')}.")
+    lines.append(f"Checked {languages}: {_plural(report.pages_checked, report.unit)}.")
     if report.errors:
         lines += ["", f"**{_plural(len(report.errors), 'page')} did not load:**"]
         lines += [f"- {code(_path(e.page), 80)}: {plain(e.error)}" for e in report.errors[:5]]

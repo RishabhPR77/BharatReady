@@ -15,6 +15,10 @@ fail_on="$BR_FAIL_ON"
 args=(--langs="$BR_LANGUAGES" --source="$BR_SOURCE" --max-pages="$BR_MAX_PAGES"
   --wait="$BR_WAIT" --keep="$BR_KEEP" --out="$out")
 [[ -n "$BR_COOKIE" ]] && args+=(--cookie="$BR_COOKIE")
+[[ -n "${BR_GLOSSARY:-}" ]] && args+=(--glossary="$BR_GLOSSARY")
+[[ "${BR_EXPLORE:-false}" == true ]] && args+=(--explore)
+[[ "${BR_FIX:-false}" == true ]] && args+=(--fix)
+[[ -n "${BR_SOURCE_DIR:-}" ]] && args+=(--source-dir="$BR_SOURCE_DIR")
 while IFS= read -r pattern; do
   [[ -n "$pattern" ]] && args+=(--allow-request="$pattern")
 done <<<"$BR_ALLOW_REQUESTS"

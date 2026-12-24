@@ -8,7 +8,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field
 
-Kind = Literal["cut_off", "clipped", "tofu", "untranslated", "format", "placeholder"]
+Kind = Literal[
+    "cut_off", "clipped", "tofu", "untranslated", "format", "placeholder", "meaning",
+    "glossary",
+]  # fmt: skip
 Severity = Literal["breaks", "warning", "needs_review"]
 
 
@@ -33,6 +36,14 @@ class TextItem(BaseModel):
     font_size: str = ""
 
 
+class Fix(BaseModel):
+    """A repair that was tried in the browser and measured again."""
+
+    css: str
+    verified: bool
+    screenshot: str | None = None
+
+
 class Issue(BaseModel):
     kind: Kind
     severity: Severity
@@ -43,9 +54,15 @@ class Issue(BaseModel):
     detail: str
     rect: tuple[float, float, float, float] = (0, 0, 0, 0)
     pages: list[str] = Field(default_factory=list)
+    english: str | None = None
     also_in_source: bool = False
     is_new: bool = True
     screenshot: str | None = None
+    # What was clicked to get here, as labels in the source language.
+    steps: list[str] = Field(default_factory=list)
+    fix: Fix | None = None
+    # Where it is in the site's files, such as "src/app.css:42".
+    source: str | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -70,8 +87,11 @@ class Report(BaseModel):
     started_at: str
     seconds: float
     pages_checked: int
+    unit: Literal["page view", "string"] = "page view"
     issues: list[Issue]
     errors: list[PageError] = Field(default_factory=list)
+    # Clicks that could not be repeated in a language.
+    skipped: list[PageError] = Field(default_factory=list)
     blocked_requests: list[str] = Field(default_factory=list)
     has_baseline: bool = False
     fixed: int = 0

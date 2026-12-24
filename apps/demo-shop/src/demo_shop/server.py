@@ -1,4 +1,4 @@
-"""A small shop in English, Hindi and Tamil, with switches that plant bugs.
+"""A small shop in English, Hindi, Tamil and Bengali, with switches that plant bugs.
 
 Add ?bugs=[{"target": "cart.checkout", "css": "...", "text": "..."}] to a page
 to plant bugs in it. Without that parameter the shop has no known bugs.
@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from jinja2 import Environment, PackageLoader
 
-LANGS = ("en", "hi", "ta")
+LANGS = ("en", "hi", "ta", "bn")
 PRODUCTS = {41: 64900, 42: 249900, 43: 125000}  # price in paise
 PAGES = {
     "": "home", "cart": "cart", "checkout": "checkout", "account": "account", "help": "help",
@@ -29,6 +29,7 @@ MONTHS = {
     "en": {10: "October", 11: "November"},
     "hi": {10: "अक्टूबर", 11: "नवंबर"},
     "ta": {10: "அக்டோபர்", 11: "நவம்பர்"},
+    "bn": {10: "অক্টোবর", 11: "নভেম্বর"},
 }
 _env = Environment(loader=PackageLoader("demo_shop"), autoescape=True)
 
@@ -44,6 +45,9 @@ def money(paise: int) -> str:
 def render(lang: str, path: str, bugs: list[dict[str, Any]] | None = None) -> str | None:
     """The page as HTML, or None if there is no such page."""
     page, product = PAGES.get(path), None
+    if path == "widgets" and lang in LANGS:
+        # Not linked from anywhere, so the benchmark's clean pages stay clean.
+        return _env.get_template("widgets.html").render(lang=lang, s=STRINGS[lang])
     if m := re.fullmatch(r"product/(\d+)", path):
         page, product = "product", int(m.group(1))
     if lang not in LANGS or page is None or (product and product not in PRODUCTS):
@@ -77,6 +81,10 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         lang, _, path = url.path.strip("/").partition("/")
+        actions = ("action=delete", "confirmed=1")
+        if path in ("logout", "account/delete") or any(a in url.query for a in actions):
+            self._changed()  # A careless site that changes things on a plain GET.
+            return
         try:
             bugs = json.loads(parse_qs(url.query).get("bugs", ["[]"])[0])
             html = render(lang, path, bugs)
@@ -87,6 +95,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        self._changed()
+
+    do_DELETE = do_POST
+
+    def _changed(self) -> None:
         self.server.changes = getattr(self.server, "changes", 0) + 1  # type: ignore[attr-defined]
         self._send(200, "Changed")
 

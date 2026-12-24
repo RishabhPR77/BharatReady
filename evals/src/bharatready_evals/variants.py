@@ -9,7 +9,7 @@ from typing import Literal
 from bharatready.models import Kind
 from demo_shop.server import STRINGS
 
-LANGS = ("hi", "ta")
+LANGS = ("hi", "ta", "bn")
 # "measure" means the browser decides: did hiding the overflow really hide pixels?
 Label = Literal["bug", "ok", "measure"]
 

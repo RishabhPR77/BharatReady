@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -13,10 +14,15 @@ from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 
 from bharatready.browser import PHONE, collect, launch, open_context, settle
+from bharatready.checks.pairs import MeaningModel, compare
 from bharatready.checks.run import check_items
 from bharatready.checks.text import DEFAULT_KEEP
-from bharatready.languages import Language, get_language
-from bharatready.models import Issue, PageError, Report
+from bharatready.explore import StepFailed, View, click, explore
+from bharatready.fix import LAYOUT_KINDS, Fixer, apply_css
+from bharatready.glossary import Glossary
+from bharatready.languages import Language, get_language, script_counts
+from bharatready.models import Issue, PageError, Report, TextItem
+from bharatready.source import SourceTree
 from bharatready.urls import SiteUrls, normalise
 
 
@@ -34,6 +40,13 @@ class Options:
     allow_requests: list[str] = field(default_factory=list)
     out: Path | None = None
     wait_seconds: int = 0
+    glossary: Glossary | None = None
+    model: MeaningModel | None = None
+    # Views to open by clicking, at most. Zero means follow links only.
+    explore: int = 0
+    session: Path | None = None
+    fix: bool = False
+    source_tree: SourceTree | None = None
 
 
 class LoadError(Exception):
@@ -93,20 +106,33 @@ async def crawl(context: BrowserContext, urls: SiteUrls, options: Options) -> tu
     return found, errors
 
 
-async def check_page(page: Page, lang: Language, url: str, options: Options) -> list[Issue]:
+async def check_page(
+    page: Page, lang: Language, url: str, options: Options, english: Texts | None = None
+) -> tuple[list[Issue], Texts]:
     keep = DEFAULT_KEEP | options.keep
-    issues = check_items(await collect(page), lang, url, keep)
+    items = await collect(page)
+    issues = check_items(items, lang, url, keep)
     if issues:
         # Measure again, so a layout that was still moving is not reported.
         await asyncio.sleep(0.25)
         again = check_items(await collect(page), lang, url, keep)
         stable = {i.fingerprint for i in again}
         issues = [i for i in issues if i.fingerprint in stable]
-    return list({i.fingerprint: i for i in issues}.values())
+    if english:
+        # The model takes a while, so it must not hold up the other pages.
+        issues += await asyncio.to_thread(compare_page, items, english, lang, url, options)
+    return list({i.fingerprint: i for i in issues}.values()), texts_of(items)
 
 
-async def _screenshot(page: Page, issue: Issue, folder: Path) -> str | None:
+async def _screenshot(page: Page, issue: Issue, folder: Path, suffix: str = "") -> str | None:
     x, y, w, h = issue.rect
+    if suffix:
+        # The repaired text usually takes more room than the broken one did.
+        box = await page.locator(issue.selector).first.bounding_box()
+        scroll = await page.evaluate("() => [scrollX, scrollY]")
+        if box:
+            x, y = box["x"] + scroll[0], box["y"] + scroll[1]
+            w, h = box["width"], box["height"]
     size = await page.evaluate(
         "() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
     )
@@ -114,7 +140,7 @@ async def _screenshot(page: Page, issue: Issue, folder: Path) -> str | None:
     right, bottom = min(size[0], x + max(w, 40) + 16), min(size[1], y + max(h, 20) + 24)
     if right - left < 1 or bottom - top < 1:
         return None
-    name = f"{issue.fingerprint}.png"
+    name = f"{issue.fingerprint}{suffix}.png"
     await page.screenshot(
         path=folder / name,
         full_page=True,
@@ -123,95 +149,217 @@ async def _screenshot(page: Page, issue: Issue, folder: Path) -> str | None:
     return f"screenshots/{name}"
 
 
+# English text by element, from the same page in the source language.
+Texts = dict[tuple[str, str], str]
+
+
+def texts_of(items: list[TextItem]) -> Texts:
+    return {(i.selector, i.source): i.text for i in items if i.translatable and not i.code}
+
+
+def compare_page(
+    items: list[TextItem], english: Texts, lang: Language, url: str, options: Options
+) -> list[Issue]:
+    """Compare each text with the English in the same place on the page."""
+    issues = []
+    # Without any text in the target script there is no translation to judge.
+    pairs = [
+        (item, original)
+        for item in items
+        if (original := english.get((item.selector, item.source)))
+        and script_counts(item.text).get(lang.script)
+    ]
+    if options.model:
+        options.model.warm([item.text for item, _ in pairs], lang.code)
+    for item, original in pairs:
+        for kind, severity, detail in compare(
+            original, item.text, lang, glossary=options.glossary, model=options.model
+        ):
+            issues.append(
+                Issue(kind=kind, severity=severity, detail=detail, lang=lang.code, page=url,
+                      selector=item.selector, text=item.text, rect=item.rect, english=original)
+            )  # fmt: skip
+    return issues
+
+
 def _problem_key(issue: Issue) -> tuple[str, str]:
     return issue.kind, issue.selector
 
 
+@dataclass
+class Control:
+    """What the source language shows on one page."""
+
+    problems: set[tuple[str, str]] = field(default_factory=set)
+    texts: Texts = field(default_factory=dict)
+
+
 async def run(options: Options) -> Report:
-    source = get_language(options.source)
-    targets = [get_language(code) for code in options.languages]
-    urls = SiteUrls(options.url, source.code)
-    started, clock = datetime.now(UTC), time.monotonic()
-    blocked: list[str] = []
-    shots = options.out / "screenshots" if options.out else None
-    if shots:
-        shots.mkdir(parents=True, exist_ok=True)
+    return await _Run(options).report()
 
-    limit = asyncio.Semaphore(options.concurrency)
-    found: dict[str, Issue] = {}
-    errors: list[PageError] = []
-    checked = 0
 
-    async def check_one(
-        context: BrowserContext, lang: Language, source_url: str, known: set[tuple[str, str]]
-    ) -> list[Issue]:
-        nonlocal checked
-        url = urls.translate(source_url, lang.code)
-        async with limit:
+class _Run:
+    def __init__(self, options: Options) -> None:
+        self.options = options
+        self.source = get_language(options.source)
+        self.targets = [get_language(code) for code in options.languages]
+        self.urls = SiteUrls(options.url, self.source.code)
+        self.limit = asyncio.Semaphore(options.concurrency)
+        self.found: dict[str, Issue] = {}
+        self.errors: list[PageError] = []
+        self.skipped: list[PageError] = []
+        self.blocked: list[str] = []
+        self.checked = 0
+        self.shots = options.out / "screenshots" if options.out else None
+        if self.shots:
+            self.shots.mkdir(parents=True, exist_ok=True)
+
+    def context(
+        self, browser: Browser, lang: Language
+    ) -> AbstractAsyncContextManager[BrowserContext]:
+        o = self.options
+        start = self.urls.start(self.source.code)
+        return open_context(
+            browser, lang, viewport=o.viewport, cookie=(o.cookie, start) if o.cookie else None,
+            allow_requests=o.allow_requests, blocked=self.blocked, session=o.session,
+            clicking=o.explore > 0,
+        )  # fmt: skip
+
+    async def load(self, page: Page, url: str) -> None:
+        await _load(page, url, self.options.timeout_ms)
+
+    async def open(self, page: Page, view: View, lang: Language) -> str:
+        url = self.urls.translate(view.url, lang.code)
+        await self.load(page, url)
+        for selector in view.clicks:
+            await click(page, selector)
+        return url
+
+    async def check(
+        self, context: BrowserContext, lang: Language, view: View, control: Control
+    ) -> Control:
+        url = self.urls.translate(view.url, lang.code)
+        async with self.limit:
             page = await context.new_page()
             try:
-                await _load(page, url, options.timeout_ms)
-                issues = await check_page(page, lang, url, options)
-                checked += 1
-                if lang == source:
-                    return issues
+                await self.open(page, view, lang)
+                issues, texts = await check_page(page, lang, url, self.options, control.texts)
+                self.checked += 1
+                if lang == self.source:
+                    return Control({_problem_key(i) for i in issues}, texts)
+                new = []
                 for issue in issues:
-                    if first := found.get(issue.fingerprint):
-                        first.pages.append(url)
+                    if first := self.found.get(issue.fingerprint):
+                        if url not in first.pages:
+                            first.pages.append(url)
                         continue
-                    issue.pages = [url]
-                    issue.also_in_source = _problem_key(issue) in known
-                    found[issue.fingerprint] = issue
-                    if shots:
-                        issue.screenshot = await _screenshot(page, issue, shots)
-                return issues
+                    issue.pages, issue.steps = [url], list(view.labels)
+                    issue.also_in_source = _problem_key(issue) in control.problems
+                    self.found[issue.fingerprint] = issue
+                    new.append(issue)
+                    if self.shots:
+                        issue.screenshot = await _screenshot(page, issue, self.shots)
+                if self.options.fix:
+                    await self.repair(page, lang, [i for i in new if not i.also_in_source])
+            except StepFailed as error:
+                self.skipped.append(PageError(lang=lang.code, page=url, error=str(error)))
             except (LoadError, PlaywrightError) as error:
-                errors.append(PageError(lang=lang.code, page=url, error=str(error).splitlines()[0]))
-                return []
+                message = str(error).splitlines()[0]
+                self.errors.append(PageError(lang=lang.code, page=url, error=message))
             finally:
                 await page.close()
+        return Control()
+
+    async def repair(self, page: Page, lang: Language, issues: list[Issue]) -> None:
+        fixer = Fixer(page, lang, DEFAULT_KEEP | self.options.keep)
+        for issue in issues:
+            issue.fix = await fixer.attempt(issue)
+            if issue.fix and self.shots:
+                issue.fix.screenshot = await _screenshot(page, issue, self.shots, "-fixed")
 
     async def check_language(
-        browser: Browser, lang: Language, pages: list[str], known: dict[str, set[tuple[str, str]]]
-    ) -> dict[str, list[Issue]]:
-        cookie = (options.cookie, urls.start(source.code)) if options.cookie else None
-        async with open_context(
-            browser, lang, viewport=options.viewport, cookie=cookie,
-            allow_requests=options.allow_requests, blocked=blocked,
-        ) as context:  # fmt: skip
+        self, browser: Browser, lang: Language, views: list[View], control: dict[View, Control]
+    ) -> dict[View, Control]:
+        async with self.context(browser, lang) as context:
             results = await asyncio.gather(
-                *(check_one(context, lang, p, known.get(p, set())) for p in pages)
+                *(self.check(context, lang, v, control.get(v, Control())) for v in views)
             )
-        return dict(zip(pages, results, strict=True))
+        return dict(zip(views, results, strict=True))
 
-    async with launch() as browser:
-        cookie = (options.cookie, urls.start(source.code)) if options.cookie else None
-        async with open_context(
-            browser, source, viewport=options.viewport, cookie=cookie,
-            allow_requests=options.allow_requests, blocked=blocked,
-        ) as context:  # fmt: skip
-            await _wait_for_site(context, urls.start(source.code), options.wait_seconds)
-            pages, crawl_errors = await crawl(context, urls, options)
-        errors.extend(crawl_errors)
-        # The source language is the control: its problems are not translation bugs.
-        baseline = await check_language(browser, source, pages, {})
-        known = {page: {_problem_key(i) for i in issues} for page, issues in baseline.items()}
-        await asyncio.gather(*(check_language(browser, t, pages, known) for t in targets))
+    async def confirm(self, browser: Browser, lang: Language, views: list[View]) -> None:
+        """Open every view again with all repairs in place. Only repairs that hold count."""
+        fixes = [i.fix for i in self.found.values() if i.lang == lang.code and i.fix]
+        if not fixes:
+            return
+        css = "\n".join(dict.fromkeys(f.css for f in fixes))
+        before = {i.fingerprint for i in self.found.values()}
+        repaired = {i.fingerprint for i in self.found.values() if i.lang == lang.code and i.fix}
+        bad: set[str] = set()
+        broke_something = False
 
-    order = {"breaks": 0, "warning": 1, "needs_review": 2}
-    issues = sorted(
-        found.values(), key=lambda i: (i.also_in_source, i.lang, order[i.severity], i.page)
-    )
-    for issue in issues:
-        issue.pages.sort()
-    return Report(
-        url=options.url,
-        source_lang=source.code,
-        languages=[t.code for t in targets],
-        started_at=started.isoformat(timespec="seconds"),
-        seconds=round(time.monotonic() - clock, 1),
-        pages_checked=checked,
-        issues=issues,
-        errors=errors,
-        blocked_requests=sorted(set(blocked)),
-    )
+        async def look(context: BrowserContext, view: View) -> None:
+            nonlocal broke_something
+            async with self.limit:
+                page = await context.new_page()
+                try:
+                    url = await self.open(page, view, lang)
+                    await apply_css(page, css)
+                    now, _ = await check_page(page, lang, url, self.options)
+                    layout = {i.fingerprint for i in now if i.kind in LAYOUT_KINDS}
+                    bad.update(layout & repaired)
+                    broke_something |= bool(layout - before)
+                except StepFailed:
+                    pass  # The first visit skipped this view too.
+                except (LoadError, PlaywrightError):
+                    broke_something = True  # Not seen, so not proven.
+                finally:
+                    await page.close()
+
+        async with self.context(browser, lang) as context:
+            await asyncio.gather(*(look(context, v) for v in views))
+        for issue in self.found.values():
+            if issue.fix and issue.lang == lang.code:
+                issue.fix.verified = not broke_something and issue.fingerprint not in bad
+
+    async def report(self) -> Report:
+        options, source = self.options, self.source
+        started, clock = datetime.now(UTC), time.monotonic()
+        async with launch() as browser:
+            async with self.context(browser, source) as context:
+                await _wait_for_site(context, self.urls.start(source.code), options.wait_seconds)
+                pages, self.errors = await crawl(context, self.urls, options)
+                views: list[View] = []
+                if options.explore:
+                    page = await context.new_page()
+                    views, more = await explore(page, pages, self.urls, self.load, options.explore)
+                    pages += more[: max(0, options.max_pages - len(pages))]
+                    await page.close()
+                views = [*map(View, pages), *views]
+            # The source language is the control: its problems are not translation bugs.
+            control = await self.check_language(browser, source, views, {})
+            await asyncio.gather(
+                *(self.check_language(browser, t, views, control) for t in self.targets)
+            )
+            if options.fix:
+                await asyncio.gather(*(self.confirm(browser, t, views) for t in self.targets))
+
+        order = {"breaks": 0, "warning": 1, "needs_review": 2}
+        issues = sorted(
+            self.found.values(), key=lambda i: (i.also_in_source, i.lang, order[i.severity], i.page)
+        )
+        for issue in issues:
+            issue.pages.sort()
+            if options.source_tree:
+                issue.source = options.source_tree.locate(issue)
+        return Report(
+            url=options.url,
+            source_lang=source.code,
+            languages=[t.code for t in self.targets],
+            started_at=started.isoformat(timespec="seconds"),
+            seconds=round(time.monotonic() - clock, 1),
+            pages_checked=self.checked,
+            issues=issues,
+            errors=self.errors,
+            skipped=self.skipped,
+            blocked_requests=sorted(set(self.blocked)),
+        )

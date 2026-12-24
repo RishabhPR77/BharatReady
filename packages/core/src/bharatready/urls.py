@@ -16,6 +16,13 @@ NOT_A_PAGE = re.compile(
 )
 
 
+def unsafe_url(url: str) -> bool:
+    """Whether the path or the query names an action, such as ?action=delete."""
+    parts = urlsplit(url)
+    query = "/".join(f"{k}/{v}" for k, v in parse_qsl(parts.query, keep_blank_values=True))
+    return bool(UNSAFE_PATH.search(parts.path) or UNSAFE_PATH.search(f"/{query}"))
+
+
 def normalise(url: str) -> str:
     parts = urlsplit(urldefrag(url).url)
     query = urlencode(sorted(parse_qsl(parts.query, keep_blank_values=True)))
@@ -65,7 +72,7 @@ class SiteUrls:
         parts, home = urlsplit(url), urlsplit(self.start(self.source))
         if (parts.scheme, parts.netloc.lower()) != (home.scheme, home.netloc.lower()):
             return False
-        if UNSAFE_PATH.search(parts.path) or NOT_A_PAGE.search(parts.path):
+        if unsafe_url(url) or NOT_A_PAGE.search(parts.path):
             return False
         if self.query_key or "{lang}" not in self.template:
             return True

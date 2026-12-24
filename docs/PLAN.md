@@ -138,10 +138,12 @@ Each phase ends with something that works and can be shown. We do not start the 
 
 | Phase | Status |
 |---|---|
-| 0 | Built. The three [trials](TRIALS.md) wait for accounts, and CI has not run on GitHub yet |
+| 0 | Built. The three [trials](TRIALS.md) wait for accounts, and CI is green on GitHub |
 | 1 | Built. Scores are in the [README](../README.md#how-accurate-is-it) |
-| 2 | Built and tested locally. Its exit test, a real pull request on GitHub, is still to run |
-| 3–7 | Not started |
+| 2 | Built, and its push run is green on GitHub. Its exit test, a real pull request on GitHub, is still to run |
+| 3 | Partly built: number, "not", glossary and LaBSE checks, glossary search, translation files, Bengali in the demo shop, and [published scores](BENCHMARK.md#meaning). Back-translation with IndicTrans2 is included. Still to do: the judge for unclear cases, native-speaker review |
+| 4 | Built: explorer, sign-in by the user, proven repairs, source links and patches. [Scores](BENCHMARK.md#repairs). Still to do, with an AI key: rewording text that cannot fit, the second opinion on meaning, LangGraph, tracing, and prompt-injection traps |
+| 5–7 | Not started |
 
 ### Phase 0: Foundation and risk tests
 - Git repo, `uv` workspace, linting, tests, CI, pinned Docker image with Noto fonts. (`pnpm` joins in Phase 5 with the dashboard.)

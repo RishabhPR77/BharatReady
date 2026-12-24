@@ -21,6 +21,9 @@ jobs:
       - uses: ./
         with:
           url: http://127.0.0.1:8800/{lang}/
+          languages: hi,ta,bn
+          explore: "true"
+          fix: "true"
 
   # Proves that the Action fails when it should.
   planted-bug:

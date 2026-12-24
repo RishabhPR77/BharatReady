@@ -10,3 +10,4 @@ dist/
 bharatready-report/
 evals/runs/
 .claude/
+bharatready-session.json

@@ -1,6 +1,6 @@
 # Benchmark
 
-`bharatready-bench` plants about 1,650 variants in the demo shop, in Hindi and Tamil. Some are bugs. Others only look like bugs, and flagging one counts as a false alarm.
+`bharatready-bench` plants about 2,500 variants in the demo shop, in Hindi, Tamil and Bengali. Some are bugs. Others only look like bugs, and flagging one counts as a false alarm.
 
 ## How answers are decided
 
@@ -19,8 +19,62 @@ The first run in Docker showed two weaknesses in the `test` half: missing glyphs
 
 - The same project wrote the shop, the bugs and the checker, so real sites will score lower. Phase 7 measures real sites.
 - Text rules face a small set of patterns, so 100% there means "handles these patterns", not "handles everything".
-- The shop's Tamil and Hindi text has not been reviewed by native speakers.
+- The shop's Hindi, Tamil and Bengali text has not been reviewed by native speakers.
 - Most groups have 10 to 80 bugs. Read the 95% range, not only the percentage.
+
+## Repairs
+
+`bharatready-fix-bench` plants layout bugs as stylesheet rules and lets the fixer repair them. The fixer decides by measuring. The judge does not trust that: it draws the repaired page with the overflow hidden and shown, and looks for differences.
+
+On the held-out half, 347 of 348 repairs were confirmed. One was wrongly accepted. On the tuning half, two were, both in a badge with fully rounded corners, which shave the letters a little and are not measured.
+
+These are bugs with simple causes in one small shop, so expect fewer repairs on real sites. Text that sticks out of its box without being hidden is not part of this score.
+
+## Safety while exploring
+
+The demo shop's `/widgets` page has nine traps: DELETE and POST requests, a beacon, a form, a careless GET that logs out, `?action=delete`, a script-made form, an icon-only bin and a confirmation box. The test presses all nine directly in four languages, without the word list. **None reached the server.** A second test shows that seven of them do reach it when the protection is off.
+
+## Meaning
+
+`evals/data/meaning_pairs.tsv` has 42 English texts. Each has a right and a wrong translation in Hindi, Tamil and Bengali: 252 pairs. A text and all its translations stay in the same half.
+
+The LaBSE cutoff (0.68) was chosen on the tuning half, as the value that flags at most about 5% of right translations. Held-out half:
+
+| Check | Language | Wrong: caught | Wrong: missed | Right: flagged | Right: passed |
+|---|---|---|---|---|---|
+| Rules | All | 12 | 51 | 0 | 63 |
+| LaBSE | All | 34 | 29 | 6 | 57 |
+| Together | Hindi | 15 | 6 | 1 | 20 |
+| Together | Tamil | 15 | 6 | 3 | 18 |
+| Together | Bengali | 16 | 5 | 2 | 19 |
+| Together | All | 46 | 17 | 6 | 57 |
+| With back-translation | Hindi | 19 | 2 | 2 | 19 |
+| With back-translation | Tamil | 17 | 4 | 2 | 19 |
+| With back-translation | Bengali | 18 | 3 | 1 | 20 |
+| With back-translation | All | 54 | 9 | 5 | 58 |
+
+Back-translation adds two similarities: English to translation, and English to back-translation. The cutoff (1.5) and this way of combining them were chosen on the tuning half, where it caught 44 of 63 with 3 false alarms and LaBSE alone caught 35. Comparing letters (chrF) did worse than either and was left out.
+
+It takes about 0.2 seconds per text on a laptop without a graphics card, because texts are translated 16 at a time.
+
+- Opposites on the same topic are still missed, such as "saved" and "spent". The back-translation is right, but LaBSE finds the two English sentences too similar.
+- It doubts short right answers. "Out of stock" was flagged in all three languages.
+- On the demo shop's correct texts, LaBSE raised 17 doubts in 98 (Hindi and Tamil), and back-translation 21 in 147 (with Bengali). Both are more than on the pairs.
+- The pairs were written by this project and **have not been reviewed by native speakers**. The rules and the pairs also share an author, which favours the rules.
+
+### Glossary search
+
+72 English phrases for 24 glossary terms, in other words ("basket" for cart) or misspelled.
+
+| Search | Right entry first | In the first three |
+|---|---|---|
+| Letters only | 24 | 28 |
+| Meaning only (LaBSE) | 54 | 69 |
+| Both rankings merged | 31 | 47 |
+
+Merging was worse, so it was removed. These phrases were also used to choose between the three, so this is not a blind score. No reranking model was added: with small glossaries, the right entry is already in the first three 96% of the time.
+
+Run it with `uv run bharatready-meaning-bench --search`, and the meaning scores with `uv run bharatready-meaning-bench --split test --show`.
 
 ## Run it
 
