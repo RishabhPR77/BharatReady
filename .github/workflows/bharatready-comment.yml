@@ -1,0 +1,23 @@
+# Comments on pull requests from forks, whose own workflow is not allowed to.
+name: BharatReady comment
+on:
+  workflow_run:
+    workflows: [BharatReady]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # This checks out the main branch, never the fork's code.
+      - uses: actions/checkout@v7
+      - uses: ./comment

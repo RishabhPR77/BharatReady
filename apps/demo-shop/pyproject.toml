@@ -1,0 +1,13 @@
+[project]
+name = "demo-shop"
+version = "0.1.0"
+description = "Small multilingual shop used to test BharatReady"
+requires-python = ">=3.11"
+dependencies = ["jinja2>=3.1"]
+
+[project.scripts]
+demo-shop = "demo_shop.server:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

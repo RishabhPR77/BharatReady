@@ -1,0 +1,14 @@
+[project]
+name = "bharatready"
+version = "0.1.0"
+description = "Finds display and translation bugs in Indian-language websites"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["playwright>=1.49", "pydantic>=2.9", "typer>=0.15", "jinja2>=3.1"]
+
+[project.scripts]
+bharatready = "bharatready.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

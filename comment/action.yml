@@ -1,0 +1,41 @@
+name: BharatReady comment
+description: Comments on pull requests from forks. Use it only in a workflow_run workflow.
+
+inputs:
+  name:
+    description: "The same name the check used"
+    default: site
+  github-token:
+    description: "Token used for the comment"
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: 0.11.26
+        enable-cache: false
+    - name: Install BharatReady
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../action/install.sh"
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: bharatready-${{ inputs.name }}-data
+        path: ${{ runner.temp }}/bharatready-data
+        run-id: ${{ github.event.workflow_run.id }}
+        github-token: ${{ inputs.github-token }}
+    # The downloaded file comes from the fork, so it is only ever read as data. The
+    # pull request is found through GitHub, not through anything in that file.
+    - name: Comment
+      shell: bash
+      env:
+        BR_NAME: ${{ inputs.name }}
+        BR_HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
+        BR_SHA: ${{ github.event.workflow_run.head_sha }}
+        BR_RUN_URL: ${{ github.event.workflow_run.html_url }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        "$RUNNER_TEMP/bharatready-venv/bin/bharatready" comment \
+          "$RUNNER_TEMP/bharatready-data/report.json" --name="$BR_NAME" \
+          --head="$BR_HEAD" --head-sha="$BR_SHA" --report-url="$BR_RUN_URL#artifacts"

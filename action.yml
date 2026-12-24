@@ -1,0 +1,135 @@
+name: BharatReady
+description: Finds cut-off text, clipped letters and missed translations on your site in Indian languages
+branding: { icon: check-square, color: green }
+
+inputs:
+  url:
+    description: "Address of the running site. Put {lang} where the language goes."
+    required: true
+  languages:
+    description: "Languages to check, separated by commas"
+    default: hi,ta
+  source:
+    description: "The site's original language"
+    default: en
+  fail-on:
+    description: "Fail when there are new problems: breaks, any, or never"
+    default: breaks
+  max-pages:
+    description: "Most pages to check per language"
+    default: "50"
+  cookie:
+    description: "Name of the cookie that stores the language, if there is one"
+    default: ""
+  keep:
+    description: "Words that should stay in English, separated by commas"
+    default: ""
+  allow-requests:
+    description: "Patterns of POST addresses that are safe to call, one per line"
+    default: ""
+  wait-seconds:
+    description: "How long to wait for the site to start"
+    default: "60"
+  name:
+    description: "Set this when one repository checks several sites"
+    default: site
+  comment:
+    description: "Comment on the pull request"
+    default: "true"
+  github-token:
+    description: "Token used for the comment"
+    default: ${{ github.token }}
+
+outputs:
+  result:
+    description: "passed, problems, or incomplete (some pages did not load)"
+    value: ${{ steps.check.outputs.result }}
+  report-url:
+    description: "Address of the HTML report"
+    value: ${{ steps.html.outputs.artifact-url }}
+
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: 0.11.26
+        enable-cache: false
+
+    - name: Install BharatReady
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/action/install.sh" browser
+
+    # Results from the main branch. A pull request can read them but not change them, and
+    # they stay outside the checked-out code so it cannot supply its own.
+    - name: Get earlier results
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/bharatready-baseline/${{ inputs.name }}
+        key: bharatready/${{ inputs.name }}/${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: bharatready/${{ inputs.name }}/
+
+    # Inputs go through the environment, so their text can never run as a command.
+    - name: Check the site
+      id: check
+      shell: bash
+      env:
+        BR_URL: ${{ inputs.url }}
+        BR_LANGUAGES: ${{ inputs.languages }}
+        BR_SOURCE: ${{ inputs.source }}
+        BR_FAIL_ON: ${{ inputs.fail-on }}
+        BR_MAX_PAGES: ${{ inputs.max-pages }}
+        BR_COOKIE: ${{ inputs.cookie }}
+        BR_KEEP: ${{ inputs.keep }}
+        BR_ALLOW_REQUESTS: ${{ inputs.allow-requests }}
+        BR_WAIT: ${{ inputs.wait-seconds }}
+        BR_NAME: ${{ inputs.name }}
+      run: bash "$GITHUB_ACTION_PATH/action/check.sh"
+
+    - name: Upload the report
+      id: html
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        path: ${{ steps.check.outputs.html }}
+        archive: false
+        overwrite: true
+
+    - name: Upload the data
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: bharatready-${{ inputs.name }}-data
+        path: ${{ steps.check.outputs.json }}
+        overwrite: true
+
+    - name: Write the summary and comment
+      shell: bash
+      env:
+        BR_NAME: ${{ inputs.name }}
+        BR_JSON: ${{ steps.check.outputs.json }}
+        BR_REPORT_URL: ${{ steps.html.outputs.artifact-url }}
+        # Pull requests from forks have a read-only token. comment/action.yml handles those.
+        BR_PULL: ${{ inputs.comment == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number || '' }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/action/publish.sh"
+
+    - name: Prepare results for later runs
+      if: github.event_name == 'push' && steps.check.outputs.result != 'incomplete'
+      shell: bash
+      env:
+        BR_NAME: ${{ inputs.name }}
+        BR_JSON: ${{ steps.check.outputs.json }}
+      run: |
+        mkdir -p "$RUNNER_TEMP/bharatready-baseline/$BR_NAME"
+        cp "$BR_JSON" "$RUNNER_TEMP/bharatready-baseline/$BR_NAME/report.json"
+    - name: Save results for later runs
+      if: github.event_name == 'push' && steps.check.outputs.result != 'incomplete'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/bharatready-baseline/${{ inputs.name }}
+        key: bharatready/${{ inputs.name }}/${{ github.run_id }}-${{ github.run_attempt }}
+
+    - name: Result
+      shell: bash
+      env:
+        BR_CODE: ${{ steps.check.outputs.code }}
+      run: exit "$BR_CODE"

@@ -1,0 +1,13 @@
+[project]
+name = "bharatready-evals"
+version = "0.1.0"
+description = "Planted-bug benchmark for BharatReady"
+requires-python = ">=3.11"
+dependencies = ["bharatready", "demo-shop", "pillow>=11"]
+
+[project.scripts]
+bharatready-bench = "bharatready_evals.bench:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

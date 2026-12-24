@@ -1,0 +1,98 @@
+# GitHub Action
+
+BharatReady checks your site on every pull request. It fails when the change adds a breaking problem, and explains what it found in one comment that it keeps up to date.
+
+It is free on public repositories, and needs no account or API key.
+
+## Set it up
+
+Add `.github/workflows/bharatready.yml` to your repository. Change the build commands and the address to match your site.
+
+```yaml
+name: BharatReady
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci && npm run build
+      - run: npm start &
+      - uses: RishabhPR77/BharatReady@v1
+        with:
+          url: http://localhost:3000/{lang}/
+          languages: hi,ta
+```
+
+Keep the `push` part. The run on your main branch records the problems you already have, so pull requests are judged only on what they add.
+
+## What happens
+
+| Run | Result |
+|---|---|
+| First push to main | Passes, and records today's problems as the starting point |
+| Pull request that adds a breaking problem | Fails, and comments with the details |
+| Pull request that adds nothing new | Passes. It comments only if there was already a comment to update |
+| Some pages do not load | Fails as incomplete, because unchecked pages are not clean pages |
+
+The comment links to an HTML report with a screenshot of every problem. Viewing it needs a GitHub login.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `url` | required | Address of the running site, with `{lang}` where the language goes |
+| `languages` | `hi,ta` | Languages to check |
+| `source` | `en` | The original language |
+| `fail-on` | `breaks` | `breaks`, `any`, or `never` |
+| `max-pages` | `50` | Most pages per language |
+| `cookie` | | Name of the cookie that stores the language |
+| `keep` | | Words that should stay in English |
+| `allow-requests` | | POST addresses that are safe to call, one pattern per line |
+| `wait-seconds` | `60` | How long to wait for the site to start |
+| `name` | `site` | Set this if you check several sites in one repository |
+| `comment` | `true` | Whether to comment |
+
+The `result` output is `passed`, `problems` or `incomplete`. The `report-url` output is the address of the report.
+
+## Pull requests from forks
+
+GitHub gives these a read-only token, so the check runs but cannot comment. To add the comment, create a second file, `.github/workflows/bharatready-comment.yml`:
+
+```yaml
+name: BharatReady comment
+on:
+  workflow_run:
+    workflows: [BharatReady]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: write
+
+jobs:
+  comment:
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: RishabhPR77/BharatReady/comment@v1
+```
+
+It never runs code from the fork. It reads the results as data and removes anything that could add links or mention people. Do not use `pull_request_target` instead; that would run a stranger's code with write access.
+
+## Good to know
+
+- Only Linux runners work, such as `ubuntu-latest`.
+- GitHub deletes recorded results that have not been used for 7 days. If that happens, every problem counts as new until the next push to main. Re-running the latest main workflow fixes it.
+- Dependabot pull requests also get a read-only token, so they are checked without a comment.

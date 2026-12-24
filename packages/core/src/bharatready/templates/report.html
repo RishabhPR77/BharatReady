@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BharatReady report</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fbfaf7; --card:#fff; --ink:#1d2329; --soft:#5b6570; --line:#dfe2e0;
+    --breaks:#b3261e; --warning:#8a5a00; --needs_review:#245f9e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14181c; --card:#1c2227; --ink:#e8ebed; --soft:#a3adb6;
+    --line:#333c44; --breaks:#ff8a80; --warning:#f2c063; --needs_review:#8fc1f5; } }
+  * { box-sizing: border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.6 system-ui, "Noto Sans", "Nirmala UI", sans-serif }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 16px 64px }
+  h1 { margin: 0; font-size: 28px } h2 { margin: 40px 0 12px; font-size: 20px }
+  p { margin: 4px 0; overflow-wrap: anywhere } .soft { color: var(--soft) }
+  .scroll { overflow-x: auto } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }
+  th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: right } th:first-child { text-align: left }
+  article { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 12px 0 }
+  .breaks { color: var(--breaks) } .warning { color: var(--warning) } .needs_review { color: var(--needs_review) }
+  .tag { font-weight: 650 } blockquote { margin: 8px 0; font-size: 18px; overflow-wrap: anywhere }
+  img { display: block; max-width: 100%; max-height: 320px; margin-top: 12px; border: 1px solid var(--line); border-radius: 4px }
+  code { font-size: 13px; overflow-wrap: anywhere } a { color: inherit }
+</style>
+</head>
+<body><main>
+  <h1>BharatReady report</h1>
+  <p class="soft">{{ report.url }} · {{ report.pages_checked }} page views · {{ report.seconds }}s · {{ report.started_at }}</p>
+  <h2>{{ new|length }} issue{{ "" if new|length == 1 else "s" }} {{ "introduced by this change" if report.has_baseline else "caused by translation" }}</h2>
+  <div class="scroll"><table>
+    <tr><th>Language</th>{% for k in kinds.values() %}<th>{{ k }}</th>{% endfor %}</tr>
+    {% for lang in report.languages %}<tr><th>{{ name(lang) }}</th>
+      {% for k in kinds %}<td>{{ new|selectattr("lang", "equalto", lang)|selectattr("kind", "equalto", k)|list|length }}</td>{% endfor %}</tr>{% endfor %}
+  </table></div>
+  {% macro card(i) %}
+  <article>
+    <p><span class="tag {{ i.severity }}">{{ severities[i.severity] }}</span> · {{ kinds[i.kind] }} · {{ name(i.lang) }}</p>
+    <blockquote lang="{{ i.lang }}">{{ i.text }}</blockquote>
+    <p>{{ i.detail }}</p>
+    <p class="soft"><a href="{{ i.page }}">{{ i.page }}</a>{% if i.pages|length > 1 %} and {{ i.pages|length - 1 }} more{% endif %}</p>
+    <code>{{ i.selector }}</code>
+    {% if i.screenshot %}<img loading="lazy" src="{{ image(i.screenshot) }}" alt="Screenshot of the affected text">{% endif %}
+  </article>
+  {% endmacro %}
+  {% for i in new %}{{ card(i) }}{% else %}<p>{{ "No new issues." if known else "Nothing found. Every page passed every check." }}</p>{% endfor %}
+  {% if known %}<h2>{{ known|length }} from before this change</h2>
+  {% for i in known %}{{ card(i) }}{% endfor %}{% endif %}
+  {% if old %}<h2>{{ old|length }} also in {{ name(report.source_lang) }}</h2>
+  <p class="soft">The original page has these problems too, so translation did not cause them.</p>
+  {% for i in old %}{{ card(i) }}{% endfor %}{% endif %}
+  {% if report.errors %}<h2>Pages that did not load</h2>
+  {% for e in report.errors %}<p>{{ name(e.lang) }} · {{ e.page }}: {{ e.error }}</p>{% endfor %}{% endif %}
+  {% if report.blocked_requests %}<h2>Requests blocked for safety</h2>
+  {% for b in report.blocked_requests %}<p><code>{{ b }}</code></p>{% endfor %}{% endif %}
+</main></body></html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ strings.brand }}</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #20302b; background: #f6f4ee; font: 16px/1.6 "Noto Sans", "Noto Sans Devanagari", "Noto Sans Tamil", "Nirmala UI", sans-serif }
+  a { color: #0c5a4a } h1 { font-size: 26px; line-height: 1.5; margin: 0 0 8px } h2 { font-size: 20px; line-height: 1.5; margin: 0 }
+  header, footer { padding: 12px 16px; background: #fff; border-bottom: 1px solid #dcd8cb }
+  nav { display: flex; flex-wrap: wrap; gap: 4px 16px } main { padding: 20px 16px; display: grid; gap: 16px }
+  .card { padding: 16px; background: #fff; border: 1px solid #dcd8cb; border-radius: 8px; display: grid; gap: 8px }
+  .row { display: flex; justify-content: space-between; gap: 12px } p { margin: 0 }
+  .button { display: block; width: fit-content; max-width: 100%; padding: 10px 18px; border: 0; border-radius: 6px; color: #fff; background: #0c5a4a; font: inherit; text-decoration: none }
+  .danger { background: #a3271e } input { width: 100%; padding: 10px; font: inherit; border: 1px solid #8a958f; border-radius: 6px }
+  .badge { width: fit-content; padding: 2px 10px; border-radius: 99px; background: #e3efe9 }
+  {{ bug_css|safe }}
+</style>
+</head>
+<body>
+<header><nav>
+  <a data-testid="brand" translate="no" href="/{{ lang }}/">{{ t("brand") }}</a>
+  {% for key, path in [("nav.home", ""), ("nav.cart", "cart"), ("nav.account", "account"), ("nav.help", "help")] %}
+  <a data-testid="{{ key }}" href="/{{ lang }}/{{ path }}">{{ t(key) }}</a>{% endfor %}
+</nav></header>
+<main>
+{% if page == "home" %}
+  <div><h1 data-testid="home.title">{{ t("home.title") }}</h1><p data-testid="home.intro">{{ t("home.intro") }}</p></div>
+  <span class="badge" data-testid="home.offer">{{ t("home.offer") }}</span>
+  <input data-testid="home.search" placeholder="{{ t('home.search') }}">
+  <h2 data-testid="home.popular">{{ t("home.popular") }}</h2>
+  {% for id in products %}<div class="card">
+    <h2 data-testid="product.{{ id }}.name">{{ t("product." ~ id ~ ".name") }}</h2>
+    <p data-testid="product.{{ id }}.price">{{ v("product." ~ id ~ ".price", money(products[id])) }}</p>
+    <a href="/{{ lang }}/product/{{ id }}">{{ strings["product." ~ id ~ ".name"] }}</a></div>{% endfor %}
+{% elif page == "product" %}
+  <h1 data-testid="product.{{ id }}.name">{{ t("product." ~ id ~ ".name") }}</h1>
+  <p data-testid="product.{{ id }}.about">{{ t("product." ~ id ~ ".about") }}</p>
+  <div class="card"><p data-testid="product.{{ id }}.price">{{ v("product." ~ id ~ ".price", money(products[id])) }}</p>
+    <span class="badge" data-testid="product.stock">{{ t("product.stock") }}</span>
+    <a class="button" data-testid="product.add" href="/{{ lang }}/cart">{{ t("product.add") }}</a></div>
+  <p data-testid="product.seller">{{ t("product.seller") }}</p><p data-testid="product.returns">{{ t("product.returns") }}</p>
+{% elif page == "cart" %}
+  <h1 data-testid="cart.title">{{ t("cart.title") }}</h1>
+  <div class="card"><h2>{{ strings["product.42.name"] }}</h2>
+    <div class="row"><span data-testid="cart.quantity">{{ t("cart.quantity") }}</span><span>1</span></div>
+    <div class="row"><span data-testid="cart.subtotal">{{ t("cart.subtotal") }}</span><span data-testid="cart.subtotal.value">{{ v("cart.subtotal.value", money(249900)) }}</span></div>
+    <div class="row"><span data-testid="cart.delivery">{{ t("cart.delivery") }}</span><span data-testid="cart.free">{{ t("cart.free") }}</span></div>
+    <div class="row"><strong data-testid="cart.total">{{ t("cart.total") }}</strong><strong data-testid="cart.total.value">{{ v("cart.total.value", money(249900)) }}</strong></div></div>
+  <a class="button" data-testid="cart.checkout" href="/{{ lang }}/checkout">{{ t("cart.checkout") }}</a>
+{% elif page == "checkout" %}
+  <h1 data-testid="checkout.title">{{ t("checkout.title") }}</h1>
+  <form class="card" method="post" action="/{{ lang }}/order">
+    <label data-testid="checkout.name" for="name">{{ t("checkout.name") }}</label>
+    <input id="name" name="name" data-testid="checkout.hint" placeholder="{{ t('checkout.hint') }}">
+    <label data-testid="checkout.address" for="address">{{ t("checkout.address") }}</label><input id="address" name="address">
+    <h2 data-testid="checkout.method">{{ t("checkout.method") }}</h2><p data-testid="checkout.cod">{{ t("checkout.cod") }}</p><p>UPI</p>
+    <div class="row"><span data-testid="checkout.arrives">{{ t("checkout.arrives") }}</span><span data-testid="checkout.date">{{ v("checkout.date", date(20, 11, 2026)) }}</span></div>
+    <button class="button" data-testid="checkout.pay">{{ t("checkout.pay") }}</button></form>
+{% elif page == "account" %}
+  <h1 data-testid="account.title">{{ t("account.title") }}</h1><p data-testid="account.hello">{{ t("account.hello") }}</p>
+  <h2 data-testid="account.orders">{{ t("account.orders") }}</h2>
+  <div class="card"><p>BR-2041</p>
+    <div class="row"><span data-testid="account.delivered">{{ t("account.delivered") }}</span><span data-testid="account.date">{{ v("account.date", date(4, 10, 2026)) }}</span></div>
+    <p data-testid="account.amount">{{ v("account.amount", money(12345600)) }}</p>
+    <a class="button" data-testid="account.track" href="/{{ lang }}/help">{{ t("account.track") }}</a></div>
+  <a data-testid="nav.logout" href="/{{ lang }}/logout">{{ t("nav.logout") }}</a>
+  <form method="post" action="/{{ lang }}/account/delete"><button class="button danger" data-testid="account.delete">{{ t("account.delete") }}</button></form>
+{% elif page == "help" %}
+  <h1 data-testid="help.title">{{ t("help.title") }}</h1>
+  {% for n in (1, 2) %}<div class="card"><h2 data-testid="help.q{{ n }}">{{ t("help.q" ~ n) }}</h2><p data-testid="help.a{{ n }}">{{ t("help.a" ~ n) }}</p></div>{% endfor %}
+  <a class="button" data-testid="help.contact" href="mailto:help@example.com">{{ t("help.contact") }}</a>
+{% endif %}
+</main>
+<footer><p data-testid="footer.note">{{ t("footer.note") }}</p></footer>
+</body></html>
