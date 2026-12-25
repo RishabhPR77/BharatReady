@@ -14,10 +14,12 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
+from bharatready.advice import BATCH, judge
 from bharatready.backtranslate import BackTranslator
 from bharatready.checks.pairs import compare
 from bharatready.glossary import Entry, Glossary
 from bharatready.languages import get_language
+from bharatready.llm import connect, parse_choice
 from bharatready.meaning import THRESHOLD, Labse
 
 DATA = Path(__file__).parents[2] / "data" / "meaning_pairs.tsv"
@@ -76,6 +78,23 @@ def score_search(model: Labse) -> None:
         print(f"| {name} | {first} | {three} |")
 
 
+def score_ai(name: str, pairs: list[Pair]) -> None:
+    """What an AI model says about every pair, on its own. Uses the owner's key."""
+    llm = connect(parse_choice(name), limit=len(pairs))
+    said: dict[Pair, str] = {}
+    for start in range(0, len(pairs), BATCH):
+        batch = pairs[start : start + BATCH]
+        items = [(p.english, p.translated, p.lang, "Asked to check the meaning") for p in batch]
+        for pair, opinion in zip(batch, judge(llm, items), strict=True):
+            said[pair] = opinion.verdict if opinion else "no answer"
+    print(f"{llm.label}, {len(pairs)} pairs, {llm.used} requests\n")
+    print("| Check | Language | Wrong: caught | Wrong: missed | Right: flagged | Right: passed |")
+    print("|---|---|---|---|---|---|")
+    print("\n".join(table("AI", pairs, lambda p: said[p] == "wrong")))
+    others = sum(v in ("unsure", "no answer") for v in said.values())
+    print(f"\n{others} without a clear answer. They count as passed.")
+
+
 def main() -> None:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf8")
@@ -85,7 +104,12 @@ def main() -> None:
     parser.add_argument("--show", action="store_true", help="list the mistakes")
     parser.add_argument("--back-translate", action="store_true", help="also use IndicTrans2")
     parser.add_argument("--search", action="store_true", help="score the glossary search")
+    parser.add_argument("--ai-model", help="score an AI model instead: PROVIDER:MODEL")
     args = parser.parse_args()
+
+    if args.ai_model:
+        score_ai(args.ai_model, load(args.split))
+        return
 
     model = Labse()
     if args.search:

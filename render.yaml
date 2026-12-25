@@ -1,0 +1,19 @@
+# Free hosting on Render. See docs/DEPLOY.md.
+services:
+  - type: web
+    name: bharatready
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./docker/web.Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: BHARATREADY_SECRET
+        generateValue: true

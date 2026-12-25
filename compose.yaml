@@ -1,0 +1,32 @@
+# The website and its database on your own computer or server: docker compose up --build
+services:
+  web:
+    build: { context: ., dockerfile: docker/web.Dockerfile }
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-local}@database/postgres
+      BHARATREADY_BASE_URL: ${BHARATREADY_BASE_URL:-http://localhost:8000}
+      BHARATREADY_SECRET: ${BHARATREADY_SECRET:-}
+      BHARATREADY_CONCURRENCY: ${BHARATREADY_CONCURRENCY:-2}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
+    depends_on:
+      database: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 20
+    shm_size: 512mb
+    restart: unless-stopped
+  database:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  database:

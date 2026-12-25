@@ -23,6 +23,9 @@ KIND_NAMES = {
 SEVERITY_NAMES = {"breaks": "Breaks", "warning": "Warning", "needs_review": "Needs review"}
 
 
+VERDICTS = {"correct": "probably fine", "wrong": "probably wrong", "unsure": "not sure"}
+
+
 def write_report(report: Report, folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "report.json").write_text(report.model_dump_json(indent=2), "utf-8")
@@ -40,6 +43,7 @@ def write_report(report: Report, folder: Path) -> Path:
         old=[i for i in report.issues if i.also_in_source],
         kinds=KIND_NAMES,
         severities=SEVERITY_NAMES,
+        verdicts=VERDICTS,
         name=lambda code: get_language(code).name,
     )
     path = folder / "index.html"

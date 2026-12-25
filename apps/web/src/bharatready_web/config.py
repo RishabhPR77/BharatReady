@@ -1,0 +1,69 @@
+"""Settings, all from the environment, so nothing secret is in the code."""
+
+from __future__ import annotations
+
+import os
+import secrets
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Limits:
+    # For sites the user has not proven to own.
+    pages: int = 3
+    languages: int = 3
+    # For sites they have.
+    owner_pages: int = 25
+    owner_languages: int = 6
+    runs_per_day: int = 10
+    # Checks per day of one address by everybody, unless its owner starts them.
+    host_per_day: int = 5
+    waiting: int = 20
+    uploads_per_day: int = 50
+    ai_requests: int = 20
+    megabytes: int = 100
+    minutes: int = 40
+    # Reports and pictures are deleted after this. The scores stay for the trend.
+    keep_days: int = 30
+    database_megabytes: int = 800
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str
+    base_url: str = "http://localhost:8000"
+    secret: str = field(default_factory=lambda: secrets.token_urlsafe(32), repr=False)
+    github_id: str = ""
+    github_secret: str = field(default="", repr=False)
+    github_url: str = "https://github.com"
+    github_api: str = "https://api.github.com"
+    github_tokens: str = "https://token.actions.githubusercontent.com"
+    # Page views open at once. One fits in 512 MB of memory.
+    concurrency: int = 1
+    # "host:port" values that may be checked although they are private. For development.
+    allow_private: frozenset[str] = frozenset()
+    limits: Limits = Limits()
+
+    @property
+    def https(self) -> bool:
+        return self.base_url.startswith("https://")
+
+
+def from_environment() -> Settings:
+    env = os.environ.get
+    base = env("BHARATREADY_BASE_URL") or env("RENDER_EXTERNAL_URL") or "http://localhost:8000"
+    secret = env("BHARATREADY_SECRET", "")
+    if base.startswith("https://") and len(secret) < 32:
+        raise SystemExit("Set BHARATREADY_SECRET to at least 32 random characters.")
+    database = env("DATABASE_URL", "")
+    if not database:
+        raise SystemExit("Set DATABASE_URL to the address of a Postgres database.")
+    return Settings(
+        database_url=database,
+        base_url=base.rstrip("/"),
+        secret=secret or secrets.token_urlsafe(32),
+        github_id=env("GITHUB_CLIENT_ID", ""),
+        github_secret=env("GITHUB_CLIENT_SECRET", ""),
+        concurrency=int(env("BHARATREADY_CONCURRENCY", "1")),
+        allow_private=frozenset(filter(None, env("BHARATREADY_ALLOW_PRIVATE", "").split(","))),
+    )

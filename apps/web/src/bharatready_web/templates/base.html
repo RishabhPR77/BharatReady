@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="{{ ui }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ t("tagline") }}{% endblock %} · BharatReady</title>
+<meta name="description" content="{{ t('tagline') }}">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/app.css">
+<link rel="alternate" hreflang="{{ other }}" href="/{{ other }}/{{ path }}">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header>
+  <a class="brand" translate="no" href="/{{ ui }}/">BharatReady</a>
+  <nav>
+    <a href="/{{ ui }}/demo">{{ t("nav_demo") }}</a>
+    {% if user %}
+    <a href="/{{ ui }}/runs">{{ t("nav_runs") }}</a>
+    <a href="/{{ ui }}/sites">{{ t("nav_sites") }}</a>
+    <button class="link" data-post="/api/sign-out">{{ t("sign_out") }}</button>
+    {% elif can_sign_in %}
+    <a href="/login?ui={{ ui }}">{{ t("sign_in") }}</a>
+    {% endif %}
+    <a translate="no" lang="{{ other }}" href="/{{ other }}/{{ path }}">{{ t("other_language") }}</a>
+  </nav>
+</header>
+<main>
+{% block main %}{% endblock %}
+</main>
+<p id="message" role="alert" hidden></p>
+</body>
+</html>

@@ -104,6 +104,53 @@ uv run bharatready check "https://example.in/{lang}/" --fix --source-dir path/to
 
 Each rule applies to one language, such as `.button:lang(ta)`, so your original pages stay the same. You get `fixes.css` and, with `--source-dir`, a `fixes.patch` to review and apply with `git apply`. Your files are never edited.
 
+## Website
+
+The same checks without installing anything: sign in with GitHub, enter an address, and watch the report fill up. It works in English and Hindi, and has a public example report.
+
+Try it on your computer with Docker, then open <http://localhost:8000>:
+
+```
+docker compose up --build
+```
+
+Without a GitHub sign-in set up, it shows only the example. [docs/DEPLOY.md](docs/DEPLOY.md) explains how to add that and how to host it for free.
+
+## Use your own AI model
+
+This is optional. Everything else works without it.
+
+```
+uv run bharatready ai setup
+uv run bharatready check "https://example.in/{lang}/" --back-translate --fix --ai
+```
+
+`ai setup` asks for a provider and your own key. It then asks that provider which models your key can use **today** and lets you pick one, so a retired model is not offered. It saves your choice only after a small test request works.
+
+| Provider | Good to know |
+|---|---|
+| Google Gemini | `gemini-helium` has a free tier |
+| Anthropic Claude, OpenAI, xAI Grok, Mistral, DeepSeek, Cerebras | Your own account |
+| Groq | A different company from xAI's Grok |
+| OpenRouter | One key for many companies' models, some of them free |
+| Sarvam AI | Made in India for Indian languages |
+| Ollama | Runs on your computer: free, private, no key |
+
+With `--ai`, the model can do three things:
+
+- **A second opinion** on unclear meanings and glossary cases, in simple English. Use it with `--meaning` or `--back-translate`, which find those cases.
+- **Reading every translation** with `--ai-meaning`, without downloading the local models. This is what the website does.
+- **Shorter wording** with `--fix`, for text that no style change can fit. Each suggestion must keep the numbers and placeholders, and is measured on the page first.
+
+What it cannot do:
+
+- **It cannot change a result.** A page could contain text that tries to give the model orders. So its answer is only advice: it cannot hide a problem, change how serious it is, or pass or fail a check.
+- **It cannot spend without a limit.** One run makes 20 requests at most. Change this with `--ai-limit`.
+
+**Your key** is kept in your computer's password store, never in a file or a report. On a server, set the provider's variable, such as `GEMINI_API_KEY`. Delete a saved key with `bharatready ai forget gemini`.
+
+**Your text:** except with Ollama, the texts in question go to the company you chose. Be careful with pages behind a login, because they can hold personal data. Free tiers may also use your text to improve their products.
+
 ## Check what the translations say
 
 Numbers and words such as "not" are compared with the English on every run. Two more checks are optional.

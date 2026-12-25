@@ -43,8 +43,8 @@ _LADDER: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
-async def _call(page: Page, name: str, argument: str = "") -> Any:
-    return await page.evaluate(f"([a]) => ({FIX_JS})().{name}(a)", [argument])
+async def _call(page: Page, name: str, *arguments: str) -> Any:
+    return await page.evaluate(f"(a) => ({FIX_JS})().{name}(...a)", list(arguments))
 
 
 async def apply_css(page: Page, css: str) -> None:
@@ -110,4 +110,21 @@ class Fixer:
             self.accepted.append(css)
             return Fix(css=css, verified=True)
         await apply_css(self.page, "\n".join(self.accepted))
+        return None
+
+    async def fitting(self, issue: Issue, options: list[str]) -> str | None:
+        """The first of these texts that fits where the current one does not."""
+        problems, _ = await self._layout()
+        harm = await _call(self.page, "harm")
+        for text in options:
+            if not await _call(self.page, "reword", issue.selector, text):
+                return None
+            try:
+                now, _ = await self._layout()
+                after = await _call(self.page, "harm")
+            finally:
+                await _call(self.page, "restore")
+            same_place = {kind for kind, selector in now if selector == issue.selector}
+            if not same_place and not now - problems and after["overlaps"] <= harm["overlaps"]:
+                return text
         return None

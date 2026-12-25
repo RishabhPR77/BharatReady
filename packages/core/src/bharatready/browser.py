@@ -29,13 +29,17 @@ def script(name: str) -> str:
 COLLECT_JS = script("collect.js")
 # Requests that page code or a click can start, unlike images and styles.
 _PROGRAM_REQUESTS = frozenset({"document", "xhr", "fetch", "eventsource", "ping", "other"})
+_SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSW|DATABASE|CREDENTIAL", re.IGNORECASE)
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 @asynccontextmanager
-async def launch(headless: bool = True) -> AsyncIterator[Browser]:
+async def launch(
+    headless: bool = True, proxy: str | None = None, args: Sequence[str] = ()
+) -> AsyncIterator[Browser]:
     """Start Chromium. BHARATREADY_CHANNEL=msedge uses an installed browser instead."""
-    env = dict(os.environ)
+    # Pages come from strangers, so the browser never gets this program's keys.
+    env = {k: v for k, v in os.environ.items() if not _SECRET.search(k)}
     if sys.platform == "linux":
         env.setdefault("FONTCONFIG_FILE", str(files("bharatready").joinpath("fonts.conf")))
     async with async_playwright() as p:
@@ -43,6 +47,8 @@ async def launch(headless: bool = True) -> AsyncIterator[Browser]:
             channel=os.environ.get("BHARATREADY_CHANNEL") or None,
             env={**env},
             headless=headless,
+            proxy={"server": proxy} if proxy else None,
+            args=list(args),
         )
         try:
             yield browser

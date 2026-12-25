@@ -19,6 +19,16 @@ args=(--langs="$BR_LANGUAGES" --source="$BR_SOURCE" --max-pages="$BR_MAX_PAGES"
 [[ "${BR_EXPLORE:-false}" == true ]] && args+=(--explore)
 [[ "${BR_FIX:-false}" == true ]] && args+=(--fix)
 [[ -n "${BR_SOURCE_DIR:-}" ]] && args+=(--source-dir="$BR_SOURCE_DIR")
+if [[ -n "${BR_AI_MODEL:-}" ]]; then
+  if [[ -n "${BR_AI_KEY:-}" ]]; then
+    # Through the environment, because a command line is visible to other programs.
+    export BHARATREADY_AI_KEY="$BR_AI_KEY"
+    args+=(--ai-model="$BR_AI_MODEL")
+  else
+    echo "::notice::There is no AI key in this run, so the AI review is off."
+    echo "GitHub does not give secrets to pull requests from forks. AI review is off."
+  fi
+fi
 while IFS= read -r pattern; do
   [[ -n "$pattern" ]] && args+=(--allow-request="$pattern")
 done <<<"$BR_ALLOW_REQUESTS"

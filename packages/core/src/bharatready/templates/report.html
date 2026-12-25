@@ -44,8 +44,12 @@
     {% if i.screenshot %}<img loading="lazy" src="{{ image(i.screenshot) }}" alt="Screenshot of the affected text">{% endif %}
     {% if i.fix and i.fix.verified %}<p class="tag">Tested repair</p><pre><code>{{ i.fix.css }}</code></pre>
     {% if i.fix.screenshot %}<img loading="lazy" src="{{ image(i.fix.screenshot) }}" alt="The same text with the repair">{% endif %}{% endif %}
+    {% if i.opinion %}<p><span class="tag">AI opinion: {{ verdicts[i.opinion.verdict] }}.</span> {{ i.opinion.reason }} <span class="soft">({{ i.opinion.model }})</span></p>
+    {% if i.opinion.suggestion %}<p>Suggested text, for a native speaker to check: <span lang="{{ i.lang }}">{{ i.opinion.suggestion }}</span></p>{% endif %}{% endif %}
+    {% if i.wording %}<p><span class="tag">Shorter text that fits</span>, written by AI, for a native speaker to check: <span lang="{{ i.lang }}">{{ i.wording }}</span></p>{% endif %}
   </article>
   {% endmacro %}
+  {% for n in report.notes %}<p>{{ n }}</p>{% endfor %}
   {% for i in new %}{{ card(i) }}{% else %}<p>{{ "No new issues." if known else "Nothing found. Every page passed every check." }}</p>{% endfor %}
   {% if known %}<h2>{{ known|length }} from before this change</h2>
   {% for i in known %}{{ card(i) }}{% endfor %}{% endif %}

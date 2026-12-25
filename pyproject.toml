@@ -3,21 +3,22 @@ name = "bharatready-workspace"
 version = "0.1.0"
 description = "Workspace root for BharatReady"
 requires-python = ">=3.11"
-dependencies = ["bharatready", "demo-shop", "bharatready-evals"]
+dependencies = ["bharatready", "demo-shop", "bharatready-evals", "bharatready-web"]
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["packages/core", "apps/demo-shop", "evals"]
+members = ["packages/core", "apps/demo-shop", "apps/web", "evals"]
 
 [tool.uv.sources]
 bharatready = { workspace = true }
 demo-shop = { workspace = true }
 bharatready-evals = { workspace = true }
+bharatready-web = { workspace = true }
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
+dev = ["bharatready[ai]", "pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
 
 [tool.ruff]
 line-length = 100
@@ -34,10 +35,10 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.mypy]
 strict = true
-packages = ["bharatready", "bharatready_evals", "demo_shop"]
+packages = ["bharatready", "bharatready_evals", "demo_shop", "bharatready_web"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/core/tests"]
+testpaths = ["packages/core/tests", "apps/web/tests"]
 asyncio_mode = "auto"
 # One event loop, so every test can share one browser.
 asyncio_default_fixture_loop_scope = "session"
@@ -45,5 +46,5 @@ asyncio_default_test_loop_scope = "session"
 markers = ["browser: needs a real browser"]
 
 [[tool.mypy.overrides]]
-module = ["onnxruntime.*", "huggingface_hub.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
+module = ["asyncpg.*", "onnxruntime.*", "huggingface_hub.*", "safetensors.*", "tokenizers.*", "torch.*", "transformers.*"]
 ignore_missing_imports = true

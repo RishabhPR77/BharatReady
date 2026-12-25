@@ -142,8 +142,9 @@ Each phase ends with something that works and can be shown. We do not start the 
 | 1 | Built. Scores are in the [README](../README.md#how-accurate-is-it) |
 | 2 | Built, and its push run is green on GitHub. Its exit test, a real pull request on GitHub, is still to run |
 | 3 | Partly built: number, "not", glossary and LaBSE checks, glossary search, translation files, Bengali in the demo shop, and [published scores](BENCHMARK.md#meaning). Back-translation with IndicTrans2 is included. Still to do: the judge for unclear cases, native-speaker review |
-| 4 | Built: explorer, sign-in by the user, proven repairs, source links and patches. [Scores](BENCHMARK.md#repairs). Still to do, with an AI key: rewording text that cannot fit, the second opinion on meaning, LangGraph, tracing, and prompt-injection traps |
-| 5–7 | Not started |
+| 4 | Built: explorer, sign-in by the user, proven repairs, source links and patches. [Scores](BENCHMARK.md#repairs). Users bring their own AI key for 11 providers, for a second opinion and shorter wording. Not scored on a real model yet. LangGraph and tracing were left out: the AI answers single questions and makes no decisions, so there is nothing for them to manage |
+| 5 | Built: website with sign-in, live progress, language grid, before/after slider, trends, scores, own AI key, confirmed sites, public example, resuming after a crash, backup and restore. English and Hindi, checked by BharatReady itself. [How to deploy](DEPLOY.md). Not deployed yet |
+| 6–7 | Not started |
 
 ### Phase 0: Foundation and risk tests
 - Git repo, `uv` workspace, linting, tests, CI, pinned Docker image with Noto fonts. (`pnpm` joins in Phase 5 with the dashboard.)
@@ -183,6 +184,15 @@ The guide leaves this to its last phase. Moving it earlier gives you something r
 - Dashboard in English and Hindi, checked by BharatReady itself.
 - Public read-only demo that works without signing in.
 - **Exit:** a stranger can open the live link and understand a report, a killed worker resumes its run, and a backup restore has been tested.
+
+**What changed while building it**
+
+| Planned | Built | Why |
+|---|---|---|
+| Next.js on Vercel, worker on Oracle | One small Python service for pages, API and worker | One free service that needs no card, instead of three. Vercel is a poor fit for a full browser |
+| Screenshots in S3-compatible storage | In Postgres, deleted after 30 days | One service less, and one backup holds everything |
+| GitHub App with signed webhooks | The Action sends its report with a token signed by GitHub | The Action already comments on pull requests. This needs no app to install and no stored secret |
+| Only confirmed domains | Any public site, with small limits. Confirmed sites get more | Visitors can try it at once. Private networks are blocked in every case |
 
 ### Phase 6: MCP server and small model
 - MCP tools: `check_page`, `glossary_lookup`, `explain_issue`.

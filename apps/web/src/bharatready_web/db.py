@@ -1,0 +1,165 @@
+"""Everything that is stored, in one Postgres database: users, runs, reports and pictures.
+
+An AI key is never stored here. See worker.py.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from datetime import datetime
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+import asyncpg
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id bigint PRIMARY KEY,           -- GitHub's number for the account
+    login text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS sites (
+    user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    host text NOT NULL,
+    verified_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, host)
+);
+CREATE TABLE IF NOT EXISTS runs (
+    id text PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    url text NOT NULL,
+    host text NOT NULL,
+    label text NOT NULL DEFAULT '',  -- where an uploaded report came from
+    link text NOT NULL DEFAULT '',
+    settings jsonb NOT NULL DEFAULT '{}',
+    status text NOT NULL DEFAULT 'waiting'
+        CHECK (status IN ('waiting', 'running', 'done', 'failed')),
+    error text NOT NULL DEFAULT '',
+    done int NOT NULL DEFAULT 0,
+    total int NOT NULL DEFAULT 0,
+    progress jsonb,
+    report jsonb,
+    scores jsonb NOT NULL DEFAULT '{}',
+    problems int NOT NULL DEFAULT 0,
+    public boolean NOT NULL DEFAULT false,
+    worker text,
+    seen_at timestamptz,             -- the last sign of life from the worker
+    attempts int NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS runs_by_user ON runs (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS runs_open ON runs (created_at) WHERE status IN ('waiting', 'running');
+CREATE TABLE IF NOT EXISTS images (
+    run_id text NOT NULL REFERENCES runs ON DELETE CASCADE,
+    name text NOT NULL,
+    data bytea NOT NULL,
+    PRIMARY KEY (run_id, name)
+);
+"""
+TABLES = ("users", "sites", "runs", "images")
+# A worker that has been silent this long is gone, and another one may take its run.
+SILENT = "90 seconds"
+ATTEMPTS = 3
+
+
+def address(url: str) -> tuple[str, bool]:
+    """The address as asyncpg needs it, and whether a connection pooler is in between."""
+    parts = urlsplit(url.strip())
+    # Neon adds this setting for other programs. asyncpg would send it to the server,
+    # which refuses it.
+    query = [(k, v) for k, v in parse_qsl(parts.query) if k != "channel_binding"]
+    return urlunsplit(parts._replace(query=urlencode(query))), "-pooler." in (parts.hostname or "")
+
+
+async def connect(url: str) -> asyncpg.Pool:
+    url, pooled = address(url)
+
+    async def prepare(connection: asyncpg.Connection) -> None:
+        await connection.set_type_codec(
+            "jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog"
+        )
+
+    # No idle connections, so a free database can go to sleep.
+    pool = await asyncpg.create_pool(
+        url, min_size=0, max_size=5, max_inactive_connection_lifetime=60, init=prepare,
+        command_timeout=30,
+        # Prepared statements belong to one connection, which a pooler may swap.
+        statement_cache_size=0 if pooled else 100,
+    )  # fmt: skip
+    await pool.execute(SCHEMA)
+    return pool
+
+
+async def claim(pool: asyncpg.Pool, worker: str) -> asyncpg.Record | None:
+    """Take the oldest run that nobody is working on. Two workers never get the same one."""
+    await pool.execute(
+        f"""UPDATE runs SET status = 'failed', progress = NULL, finished_at = now(),
+                   error = 'It stopped several times and was given up.'
+            WHERE status = 'running' AND attempts >= $1
+              AND seen_at < now() - interval '{SILENT}'""",
+        ATTEMPTS,
+    )
+    return await pool.fetchrow(
+        f"""UPDATE runs SET status = 'running', worker = $1, seen_at = now(),
+                   attempts = attempts + 1
+            WHERE id = (
+                SELECT id FROM runs
+                WHERE status = 'waiting'
+                   OR (status = 'running' AND seen_at < now() - interval '{SILENT}')
+                ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+            RETURNING *""",
+        worker,
+    )
+
+
+async def clean_up(pool: asyncpg.Pool, keep_days: int) -> None:
+    """Delete old reports and pictures. The scores are small and stay for a year."""
+    old = "finished_at < now() - make_interval(days => $1)"
+    await pool.execute(
+        f"DELETE FROM images USING runs WHERE runs.id = run_id AND runs.{old}", keep_days
+    )
+    await pool.execute(
+        f"UPDATE runs SET report = NULL WHERE report IS NOT NULL AND {old}", keep_days
+    )
+    await pool.execute("DELETE FROM runs WHERE created_at < now() - interval '1 year'")
+
+
+async def megabytes(pool: asyncpg.Pool) -> int:
+    return int(await pool.fetchval("SELECT pg_database_size(current_database()) / 1000000"))
+
+
+async def backup(pool: asyncpg.Pool) -> bytes:
+    """All tables as one zip file, read at a single point in time."""
+    out = io.BytesIO()
+    async with (
+        pool.acquire() as connection,
+        connection.transaction(isolation="repeatable_read", readonly=True),
+    ):
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            for table in TABLES:
+                data = io.BytesIO()
+                await connection.copy_from_table(table, output=data)
+                archive.writestr(table, data.getvalue())
+            archive.writestr("made_at", datetime.now().astimezone().isoformat())
+    return out.getvalue()
+
+
+async def restore(pool: asyncpg.Pool, data: bytes) -> dict[str, int]:
+    """Fill an empty database from a backup. Either everything is restored or nothing."""
+    counts: dict[str, int] = {}
+    async with pool.acquire() as connection, connection.transaction():
+        for table in TABLES:
+            if await connection.fetchval(f"SELECT EXISTS (SELECT 1 FROM {table})"):
+                raise ValueError(f"The database already has {table}. Restore into an empty one.")
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for table in TABLES:
+                await connection.copy_to_table(table, source=io.BytesIO(archive.read(table)))
+                counts[table] = await connection.fetchval(f"SELECT count(*) FROM {table}")
+    return counts
+
+
+def settings_of(run: Any) -> dict[str, Any]:
+    return dict(run["settings"])

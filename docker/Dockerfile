@@ -8,6 +8,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 COPY packages/core/pyproject.toml packages/core/README.md packages/core/
 COPY apps/demo-shop/pyproject.toml apps/demo-shop/
+COPY apps/web/pyproject.toml apps/web/
 COPY evals/pyproject.toml evals/
 RUN uv sync --locked --no-install-workspace
 
@@ -17,6 +18,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         fonts-noto-core fonts-noto-ui-core libatomic1 git \
     && playwright install --with-deps --only-shell chromium \
+    && rm -rf /var/lib/apt/lists/*
+
+# GitHub's machines have these. The tests of the Action need them here too.
+RUN apt-get update && apt-get install -y --no-install-recommends curl jq \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home checker

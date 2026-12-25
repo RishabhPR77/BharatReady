@@ -1,0 +1,242 @@
+{
+ "runs": [
+  {
+   "created_at": "2026-12-25T03:54:52+00:00",
+   "scores": {
+    "hi": 92,
+    "ta": 93,
+    "bn": 96
+   },
+   "problems": 11
+  },
+  {
+   "created_at": "2026-12-25T03:54:57+00:00",
+   "scores": {
+    "hi": 93,
+    "ta": 95,
+    "bn": 98
+   },
+   "problems": 8
+  },
+  {
+   "created_at": "2026-12-25T03:55:01+00:00",
+   "scores": {
+    "hi": 95,
+    "ta": 96,
+    "bn": 98
+   },
+   "problems": 6
+  }
+ ],
+ "report": {
+  "version": "1",
+  "url": "https://demo-shop.example/{lang}/",
+  "source_lang": "en",
+  "languages": [
+   "hi",
+   "ta",
+   "bn"
+  ],
+  "started_at": "2026-12-25T03:55:01+00:00",
+  "seconds": 4.1,
+  "pages_checked": 32,
+  "texts": {
+   "hi": 63,
+   "ta": 63,
+   "bn": 63
+  },
+  "unit": "page view",
+  "issues": [
+   {
+    "kind": "cut_off",
+    "severity": "breaks",
+    "lang": "bn",
+    "page": "https://demo-shop.example/bn/account",
+    "selector": "[data-testid=\"account.track\"]",
+    "text": "অর্ডার ট্র্যাক করুন",
+    "detail": "The text is 21px too wide, so part is hidden.",
+    "rect": [
+     33.0,
+     338.97,
+     80.0,
+     45.59
+    ],
+    "pages": [
+     "https://demo-shop.example/bn/account"
+    ],
+    "english": null,
+    "also_in_source": false,
+    "is_new": true,
+    "screenshot": "screenshots/7bd7d67595e898fb.png",
+    "steps": [],
+    "fix": {
+     "css": "[data-testid=\"account.track\"]:lang(bn) { white-space: normal; line-height: 1.6 }",
+     "verified": true,
+     "screenshot": "screenshots/7bd7d67595e898fb-fixed.png"
+    },
+    "opinion": null,
+    "wording": null,
+    "source": null,
+    "fingerprint": "7bd7d67595e898fb"
+   },
+   {
+    "kind": "clipped",
+    "severity": "breaks",
+    "lang": "hi",
+    "page": "https://demo-shop.example/hi/",
+    "selector": "[data-testid=\"home.title\"]",
+    "text": "पूरे भारत से हस्तनिर्मित वस्तुएँ",
+    "detail": "5.0px of the letters is cut off at the top or bottom (line-height 24.7px, font-size 26px).",
+    "rect": [
+     16.0,
+     70.59,
+     328.0,
+     24.69
+    ],
+    "pages": [
+     "https://demo-shop.example/hi/"
+    ],
+    "english": null,
+    "also_in_source": false,
+    "is_new": false,
+    "screenshot": "screenshots/59e34ef3bcd39ba4.png",
+    "steps": [],
+    "fix": {
+     "css": "[data-testid=\"home.title\"]:lang(hi) { line-height: 1.6 }",
+     "verified": true,
+     "screenshot": "screenshots/59e34ef3bcd39ba4-fixed.png"
+    },
+    "opinion": null,
+    "wording": null,
+    "source": null,
+    "fingerprint": "59e34ef3bcd39ba4"
+   },
+   {
+    "kind": "cut_off",
+    "severity": "breaks",
+    "lang": "hi",
+    "page": "https://demo-shop.example/hi/cart",
+    "selector": "[data-testid=\"cart.checkout\"]",
+    "text": "चेकआउट पर जाएँ",
+    "detail": "The text is 12px too wide, so part is hidden.",
+    "rect": [
+     16.0,
+     347.97,
+     110.0,
+     45.59
+    ],
+    "pages": [
+     "https://demo-shop.example/hi/cart"
+    ],
+    "english": null,
+    "also_in_source": false,
+    "is_new": false,
+    "screenshot": "screenshots/f95e225e187982b1.png",
+    "steps": [],
+    "fix": {
+     "css": "[data-testid=\"cart.checkout\"]:lang(hi) { white-space: normal; line-height: 1.6 }",
+     "verified": true,
+     "screenshot": "screenshots/f95e225e187982b1-fixed.png"
+    },
+    "opinion": null,
+    "wording": null,
+    "source": null,
+    "fingerprint": "f95e225e187982b1"
+   },
+   {
+    "kind": "format",
+    "severity": "warning",
+    "lang": "hi",
+    "page": "https://demo-shop.example/hi/account",
+    "selector": "[data-testid=\"account.amount\"]",
+    "text": "₹123,456",
+    "detail": "“123,456” should be grouped the Indian way: 1,23,456.",
+    "rect": [
+     33.0,
+     305.38,
+     294.0,
+     25.59
+    ],
+    "pages": [
+     "https://demo-shop.example/hi/account"
+    ],
+    "english": null,
+    "also_in_source": false,
+    "is_new": false,
+    "screenshot": "screenshots/3b971876b7506e6b.png",
+    "steps": [],
+    "fix": null,
+    "opinion": null,
+    "wording": null,
+    "source": null,
+    "fingerprint": "3b971876b7506e6b"
+   },
+   {
+    "kind": "placeholder",
+    "severity": "breaks",
+    "lang": "ta",
+    "page": "https://demo-shop.example/ta/",
+    "selector": "[data-testid=\"home.offer\"]",
+    "text": "வணக்கம் {name}",
+    "detail": "The raw code “{name}” is showing to users.",
+    "rect": [
+     16.0,
+     317.97,
+     161.66,
+     29.59
+    ],
+    "pages": [
+     "https://demo-shop.example/ta/"
+    ],
+    "english": null,
+    "also_in_source": false,
+    "is_new": false,
+    "screenshot": "screenshots/121939c0dda9c53f.png",
+    "steps": [],
+    "fix": null,
+    "opinion": null,
+    "wording": null,
+    "source": null,
+    "fingerprint": "121939c0dda9c53f"
+   },
+   {
+    "kind": "cut_off",
+    "severity": "breaks",
+    "lang": "ta",
+    "page": "https://demo-shop.example/ta/cart",
+    "selector": "[data-testid=\"cart.checkout\"]",
+    "text": "பணம் செலுத்தத் தொடரவும்",
+    "detail": "The text is 144px too wide, so part is hidden.",
+    "rect": [
+     16.0,
+     407.56,
+     110.0,
+     45.59
+    ],
+    "pages": [
+     "https://demo-shop.example/ta/cart"
+    ],
+    "english": null,
+    "also_in_source": false,
+    "is_new": false,
+    "screenshot": "screenshots/d3b296c05c3cf8ce.png",
+    "steps": [],
+    "fix": {
+     "css": "[data-testid=\"cart.checkout\"]:lang(ta) { white-space: normal; line-height: 1.6 }",
+     "verified": true,
+     "screenshot": "screenshots/d3b296c05c3cf8ce-fixed.png"
+    },
+    "opinion": null,
+    "wording": null,
+    "source": null,
+    "fingerprint": "d3b296c05c3cf8ce"
+   }
+  ],
+  "errors": [],
+  "skipped": [],
+  "blocked_requests": [],
+  "notes": [],
+  "has_baseline": true,
+  "fixed": 3
+ }
+}

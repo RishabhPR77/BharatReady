@@ -22,6 +22,16 @@ The first run in Docker showed two weaknesses in the `test` half: missing glyphs
 - The shop's Hindi, Tamil and Bengali text has not been reviewed by native speakers.
 - Most groups have 10 to 80 bugs. Read the 95% range, not only the percentage.
 
+## AI models
+
+**Not scored yet.** The AI features are tested against a fake provider, which proves the plumbing and the safety rules, not how good any model is. With your own key, this scores a model on the same pairs as above:
+
+```
+uv run bharatready-meaning-bench --split test --ai-model gemini:gemini-helium
+```
+
+It makes about 13 requests.
+
 ## Repairs
 
 `bharatready-fix-bench` plants layout bugs as stylesheet rules and lets the fixer repair them. The fixer decides by measuring. The judge does not trust that: it draws the repaired page with the overflow hidden and shown, and looks for differences.

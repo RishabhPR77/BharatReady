@@ -12,6 +12,8 @@ from typing import Annotated, TypeVar
 
 import typer
 
+from bharatready import llm as ai
+from bharatready.advice import review
 from bharatready.backtranslate import BackTranslator
 from bharatready.baseline import apply_baseline, load_report
 from bharatready.browser import launch
@@ -23,11 +25,13 @@ from bharatready.glossary import Glossary
 from bharatready.languages import LANGUAGES
 from bharatready.meaning import Labse, MeaningUnavailable
 from bharatready.models import Report
-from bharatready.report import KIND_NAMES, SEVERITY_NAMES, write_report
+from bharatready.report import KIND_NAMES, SEVERITY_NAMES, VERDICTS, write_report
 from bharatready.runner import Options, run
 from bharatready.source import SourceTree
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+ai_app = typer.Typer(no_args_is_help=True, help="Choose the AI model to use with your own key.")
+app.add_typer(ai_app, name="ai")
 
 
 T = TypeVar("T")
@@ -71,6 +75,42 @@ BackTranslate = Annotated[
         help="Like --meaning, but also translates back to English. Slower and more accurate.",
     ),
 ]
+
+
+UseAi = Annotated[
+    bool,
+    typer.Option(
+        "--ai",
+        help='Ask your AI model about unclear cases. Set it up first with "bharatready ai setup".',
+    ),
+]
+AiModel = Annotated[
+    str | None,
+    typer.Option(help="Use this AI model instead of the saved one: PROVIDER:MODEL."),
+]
+AiLimit = Annotated[int, typer.Option(min=1, help="Most AI requests to make in one run.")]
+
+
+def _connect(use: bool, model: str | None, limit: int) -> ai.Llm | None:
+    if not use and not model:
+        return None
+    try:
+        choice = ai.parse_choice(model) if model else ai.load_choice()
+    except ValueError as error:
+        raise typer.BadParameter(str(error), param_hint="--ai-model") from error
+    if not choice:
+        typer.echo("No AI model is set up yet. Run: bharatready ai setup", err=True)
+        raise typer.Exit(2)
+    try:
+        llm = ai.connect(choice, limit)
+    except ai.AiError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from error
+    if choice.provider == "ollama":
+        typer.echo(f"AI: {llm.label}. Your text stays on this computer.")
+    else:
+        typer.echo(f"AI: {llm.label}. Texts with unclear problems will be sent to this company.")
+    return llm
 
 
 def _check_fail_on(value: str) -> None:
@@ -118,6 +158,13 @@ def check(
     source_dir: Annotated[
         Path | None, typer.Option(help="Your site's code, to say which file each problem is in.")
     ] = None,
+    use_ai: UseAi = False,
+    ai_model: AiModel = None,
+    ai_limit: AiLimit = 20,
+    ai_meaning: Annotated[
+        bool,
+        typer.Option("--ai-meaning", help="Let the AI model read every translation. Implies --ai."),
+    ] = False,
     wait: Annotated[int, typer.Option(min=0, help="Seconds to wait for the site to start.")] = 0,
 ) -> None:
     """Check a site you own, or have permission to test."""
@@ -143,13 +190,15 @@ def check(
     )
     if session and not session.is_file():
         raise typer.BadParameter(f"There is no file {session}.", param_hint="--session")
+    options.ai_meaning = ai_meaning
+    options.llm = _connect(use_ai or ai_meaning, ai_model, ai_limit)
     try:
         report = asyncio.run(run(options))
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
     if fix:
         _write_fixes(report, options.source_tree, out)
-    _finish(report, known, out, fail_on)
+    _finish(report, known, out, fail_on, options.llm)
 
 
 def _write_fixes(report: Report, tree: SourceTree | None, out: Path) -> None:
@@ -176,10 +225,14 @@ def _write_fixes(report: Report, tree: SourceTree | None, out: Path) -> None:
             typer.echo(f"{len(left)} repairs have no clear place in your code. See fixes.css.")
 
 
-def _finish(report: Report, known: Report | None, out: Path, fail_on: str) -> None:
+def _finish(
+    report: Report, known: Report | None, out: Path, fail_on: str, llm: ai.Llm | None
+) -> None:
     """Write the report, print the new problems and set the exit code."""
     if known:
         apply_baseline(report, known)
+    if llm:
+        review(report, llm)
     path = write_report(report, out)
 
     new = report.new_issues()
@@ -192,6 +245,14 @@ def _finish(report: Report, known: Report | None, out: Path, fail_on: str) -> No
             typer.echo(f"{'':13}After clicking: {' > '.join(issue.steps)}")
         if issue.source:
             typer.echo(f"{'':13}In {issue.source}")
+        if issue.opinion:
+            typer.echo(f"{'':13}AI: {VERDICTS[issue.opinion.verdict]}. {issue.opinion.reason}")
+        if suggestion := issue.wording or (issue.opinion and issue.opinion.suggestion):
+            typer.echo(f"{'':13}AI suggestion, for a native speaker to check: {suggestion}")
+    for note in report.notes:
+        typer.echo(note)
+    if llm:
+        typer.echo(f"AI requests used: {llm.used}")
     typer.echo(
         f"\n{len(new)} {'new ' if known else ''}issues, {report.pages_checked} {report.unit}s, "
         f"{len(report.errors)} load errors, {report.seconds}s\nReport: {path}"
@@ -248,6 +309,9 @@ def files(
         Path | None,
         typer.Option(help="An earlier report.json. Only problems missing from it count as new."),
     ] = None,
+    use_ai: UseAi = False,
+    ai_model: AiModel = None,
+    ai_limit: AiLimit = 20,
 ) -> None:
     """Check translation files without opening a browser."""
     _check_fail_on(fail_on)
@@ -255,6 +319,7 @@ def files(
         _read(baseline, load_report, "--baseline"),
         _read(glossary, Glossary.load, "--glossary"),
     )
+    llm = _connect(use_ai, ai_model, ai_limit)
     try:
         report = check_files(
             path,
@@ -266,7 +331,7 @@ def files(
         )
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
-    _finish(report, known, out, fail_on)
+    _finish(report, known, out, fail_on, llm)
 
 
 @app.command()
@@ -314,6 +379,94 @@ def comment(
     except (OSError, ValueError) as error:
         typer.echo(f"Could not comment: {error}", err=True)
         raise typer.Exit(3) from error
+
+
+def _pick(question: str, options: list[str], free_text: bool = False) -> int | str:
+    """Ask for a number from a list, or also for text that is not on it."""
+    for n, option in enumerate(options, 1):
+        typer.echo(f"  {n:>2}. {option}")
+    while True:
+        answer = typer.prompt(question).strip()
+        if answer.isdigit() and 1 <= int(answer) <= len(options):
+            return int(answer) - 1
+        if free_text and answer and not answer.isdigit():
+            return str(answer)
+        typer.echo(f"Type a number from 1 to {len(options)}.")
+
+
+@ai_app.command("setup")
+def ai_setup() -> None:
+    """Choose a provider, give your key and pick one of the models it can use today."""
+    every = list(ai.PROVIDERS.values())
+    provider = every[int(_pick("Provider", ai.names(every)))]
+    key = ai.find_key(provider)
+    typed = False
+    if key:
+        typer.echo("Using the key that is already on this computer.")
+    elif provider.needs_key:
+        typer.echo(f"Create a key at {provider.key_page}")
+        extra = (
+            ', or leave empty if you used "ant auth login"' if provider.id == "anthropic" else ""
+        )
+        key = typer.prompt(
+            f"Paste the key (it stays hidden{extra})", hide_input=True, default="",
+            show_default=False,
+        ).strip() or None  # fmt: skip
+        typed = bool(key)
+        if not key and provider.id != "anthropic":
+            raise typer.Exit(2)
+    try:
+        llm = ai.Llm(provider, key=key)
+        offered = llm.models()
+        if not offered:
+            typer.echo(f"{provider.name} lists no usable models. {provider.key_page}", err=True)
+            raise typer.Exit(2)
+        first = sum(name in provider.suggested for name in offered)
+        shown = offered[: max(first, 0) + 12]
+        typer.echo(f"{len(offered)} models are available to you now. Recommended ones come first.")
+        picked = _pick("Number, or the name of any other model", shown, free_text=True)
+        llm.model = picked if isinstance(picked, str) else shown[picked]
+        typer.echo(f"Testing {llm.model} with one very small request...")
+        ai.try_out(llm)
+    except ai.AiError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from error
+    # Saved only now, when it is known to work.
+    ai.save_choice(ai.Choice(provider=provider.id, model=llm.model))
+    typer.echo(f"It works. {llm.label} is now used with --ai.")
+    if typed and key:
+        if ai.save_key(provider, key):
+            typer.echo("The key is in this computer's password store.")
+        else:
+            typer.echo(
+                f"This computer has no password store, so the key was not saved. "
+                f"Set {provider.key_env} instead."
+            )
+
+
+@ai_app.command("models")
+def ai_models(
+    provider: Annotated[str, typer.Argument(help=", ".join(ai.PROVIDERS))],
+) -> None:
+    """List the models your key can use right now."""
+    if not (chosen := ai.PROVIDERS.get(provider)):
+        raise typer.BadParameter(f"Choose one of: {', '.join(ai.PROVIDERS)}.")
+    try:
+        for name in ai.Llm(chosen, key=ai.find_key(chosen)).models():
+            typer.echo(f"{name}{'  (recommended)' if name in chosen.suggested else ''}")
+    except ai.AiError as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from error
+
+
+@ai_app.command("forget")
+def ai_forget(
+    provider: Annotated[str, typer.Argument(help=", ".join(ai.PROVIDERS))],
+) -> None:
+    """Delete a saved key from this computer."""
+    if not (chosen := ai.PROVIDERS.get(provider)):
+        raise typer.BadParameter(f"Choose one of: {', '.join(ai.PROVIDERS)}.")
+    typer.echo("Deleted." if ai.forget_key(chosen) else "There was no saved key.")
 
 
 @app.command()

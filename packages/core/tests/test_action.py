@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -62,6 +62,12 @@ def test_explore_and_fix_settings(temp: Path, base: str, tmp_path: Path) -> None
     out, log = check(temp, url, "pull_request", **more)
     assert out["result"] == "problems" and "1 of 1 layout problems have a tested repair" in log
     assert (Path(out["json"]).parent / "fixes.css").is_file()
+
+
+def test_ai_without_a_key_is_skipped(temp: Path, base: str) -> None:
+    """GitHub gives no secrets to pull requests from forks. The other checks must still run."""
+    out, log = check(temp, base, "pull_request", BR_AI_MODEL="openai:some-model", BR_AI_KEY="")
+    assert out["result"] == "passed" and "AI review is off" in log
 
 
 def test_clean_pull_request_passes(temp: Path, base: str) -> None:
@@ -126,6 +132,51 @@ def test_publish_never_fails_the_job(temp: Path, base: str, pull: str) -> None:
     assert done.returncode == 0, done.stderr
     assert "no new problems" in summary.read_text("utf-8")
     assert ("::warning::" in done.stdout) == bool(pull)
+
+
+@pytest.mark.parametrize("permitted", [True, False])
+def test_results_are_sent_to_the_website(temp: Path, base: str, permitted: bool) -> None:
+    seen: list[tuple[str, str, bytes]] = []
+
+    class Fake(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def answer(self) -> None:
+            body = self.rfile.read(int(self.headers.get("content-length") or 0))
+            seen.append((self.path, self.headers["authorization"], body))
+            raw = json.dumps({"value": "signed", "url": "https://dash.example/en/runs/1"}).encode()
+            self.send_response(200)
+            self.send_header("content-length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        do_GET = do_POST = answer
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{server.server_port}"
+    out, _ = check(temp, base, "push")
+    env = os.environ | {
+        "RUNNER_TEMP": str(temp), "GITHUB_STEP_SUMMARY": str(temp / "summary"), "BR_NAME": "site",
+        "BR_JSON": out["json"], "BR_REPORT_URL": "", "BR_PULL": "", "BR_DASHBOARD": site + "/",
+    }  # fmt: skip
+    if permitted:
+        env |= {"ACTIONS_ID_TOKEN_REQUEST_URL": site + "/token?v=1",
+                "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "job"}  # fmt: skip
+    done = subprocess.run(
+        ["bash", str(SCRIPTS / "publish.sh")], env=env, capture_output=True, text=True, timeout=30
+    )
+    server.shutdown()
+    assert done.returncode == 0, done.stderr
+    if not permitted:
+        assert not seen and "no id-token: write" in done.stdout
+        return
+    assert "Dashboard: https://dash.example/en/runs/1" in done.stdout, done.stdout + done.stderr
+    assert [(p, a) for p, a, _ in seen] == [
+        (f"/token?v=1&audience={site}", "bearer job"), ("/api/reports", "Bearer signed"),
+    ]  # fmt: skip
+    assert json.loads(seen[1][2])["pages_checked"] == 2
 
 
 def test_report_is_valid_json(temp: Path, base: str) -> None:

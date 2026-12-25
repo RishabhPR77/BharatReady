@@ -1,0 +1,791 @@
+"""The hosted version, against a real Postgres database, a real browser and a fake GitHub."""
+
+import asyncio
+import json
+import os
+import re
+import secrets
+import threading
+import time
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import asyncpg
+import httpx2
+import jwt
+import pytest
+from bharatready import llm as ai
+from bharatready.browser import launch
+from bharatready.models import Issue, Report
+from bharatready_web import db, view
+from bharatready_web import worker as worker_module
+from bharatready_web.app import create_app
+from bharatready_web.config import Limits, Settings
+from bharatready_web.guard import BROWSER_ARGS, GuardProxy, NotAllowed, public_ip, resolve
+from bharatready_web.worker import AiChoice, Worker
+from cryptography.hazmat.primitives.asymmetric import rsa
+from demo_shop.server import serve
+
+SERVER = os.environ.get("TEST_DATABASE_URL", "")
+needs_database = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL is not set")
+BASE = "http://testserver"
+KEY = "made-up-key-for-tests"
+
+
+# --- Helpers -------------------------------------------------------------------------
+
+
+@pytest.fixture
+async def database() -> AsyncIterator[str]:
+    """An empty database for one test."""
+    name = f"test_{secrets.token_hex(6)}"
+    admin = await asyncpg.connect(SERVER)
+    await admin.execute(f"CREATE DATABASE {name}")
+    yield f"{SERVER.rsplit('/', 1)[0]}/{name}"
+    await admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
+    await admin.close()
+
+
+def background(server: ThreadingHTTPServer) -> ThreadingHTTPServer:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+@pytest.fixture
+def shop() -> Iterator[ThreadingHTTPServer]:
+    server = background(serve())
+    yield server
+    server.shutdown()
+
+
+class GitHub(BaseHTTPRequestHandler):
+    """Signs people in by the code they bring: code "7" is user 7."""
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+    def reply(self, body: object) -> None:
+        raw = json.dumps(body).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_POST(self) -> None:
+        form = parse_qs(self.rfile.read(int(self.headers["content-length"])).decode())
+        good = form["client_secret"] == ["app-secret"] and form["code"][0].isdigit()
+        self.reply({"access_token": form["code"][0]} if good else {"error": "bad code"})
+
+    def do_GET(self) -> None:
+        if self.path.endswith("/jwks"):
+            public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.key.public_key()))
+            return self.reply({"keys": [public | {"kid": "k1", "alg": "RS256", "use": "sig"}]})
+        if self.path.startswith("/login/oauth/authorize"):  # The person says yes at once.
+            query = parse_qs(urlsplit(self.path).query)
+            self.send_response(302)
+            self.send_header(
+                "location", f"{query['redirect_uri'][0]}?code=7&state={query['state'][0]}"
+            )
+            self.send_header("content-length", "0")
+            self.end_headers()
+            return
+        number = int(self.headers["authorization"].split()[1])
+        self.reply({"id": number, "login": f"user{number}"})
+
+
+@pytest.fixture(scope="module")
+def github() -> Iterator[str]:
+    server = background(ThreadingHTTPServer(("127.0.0.1", 0), GitHub))
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+class Site:
+    def __init__(self, app: Any) -> None:
+        self.app, self.pool, self.worker = app, app.state.pool, app.state.worker
+
+    async def visitor(self, user: int | None = None) -> httpx2.AsyncClient:
+        client = httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=self.app), base_url=BASE, headers={"origin": BASE}
+        )
+        if user:
+            go = (await client.get("/login")).headers["location"]
+            state = parse_qs(urlsplit(go).query)["state"][0]
+            answer = await client.get(f"/auth/callback?code={user}&state={state}")
+            assert answer.status_code == 302, answer.text
+        return client
+
+    async def finished(self, run_id: str, seconds: float = 90) -> Any:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            run = await self.pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
+            if run["status"] in ("done", "failed"):
+                return run
+            await asyncio.sleep(0.3)
+        raise AssertionError(f"still {run['status']}")
+
+
+@pytest.fixture
+def settings(database: str, github: str, shop: ThreadingHTTPServer) -> Settings:
+    return Settings(
+        database_url=database, base_url=BASE, github_id="app", github_secret="app-secret",
+        github_url=github, github_api=github, github_tokens=github, concurrency=3,
+        allow_private=frozenset({f"127.0.0.1:{shop.server_port}"}),
+    )  # fmt: skip
+
+
+@pytest.fixture
+async def site(settings: Settings) -> AsyncIterator[Site]:
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        yield Site(app)
+
+
+def address(shop: ThreadingHTTPServer) -> str:
+    return f"http://127.0.0.1:{shop.server_port}/{{lang}}/"
+
+
+async def add_run(pool: Any, user: int = 7, **values: Any) -> str:
+    await pool.execute("INSERT INTO users VALUES ($1, 'x') ON CONFLICT DO NOTHING", user)
+    row = {
+        "id": secrets.token_hex(6),
+        "user_id": user,
+        "url": "https://a.in/{lang}/",
+        "host": "a.in",
+    }
+    row |= values
+    names = ", ".join(row)
+    marks = ", ".join(f"${n}" for n in range(1, len(row) + 1))
+    await pool.execute(f"INSERT INTO runs ({names}) VALUES ({marks})", *row.values())
+    return str(row["id"])
+
+
+# --- The network guard ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "ip",
+    ["127.0.0.1", "10.0.0.5", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0",
+     "224.0.0.1", "255.255.255.255", "::1", "::ffff:127.0.0.1", "64:ff9b::7f00:1", "fd00::1"],
+)  # fmt: skip
+def test_private_addresses_are_refused(ip: str) -> None:
+    assert not public_ip(ip)
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.1", "2130706433", "0x7f000001", "127.0.0.1"])
+async def test_other_spellings_of_this_computer_are_refused(host: str) -> None:
+    with pytest.raises(NotAllowed):
+        await resolve(host, 80)
+
+
+async def test_a_name_with_one_private_answer_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def answers(*args: Any, **more: Any) -> list[Any]:
+        return [(2, 1, 6, "", ("8.8.8.8", 443)), (2, 1, 6, "", ("10.0.0.1", 443))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", answers)
+    with pytest.raises(NotAllowed, match="not on the public internet"):
+        await resolve("trick.example", 443)
+    with pytest.raises(NotAllowed, match="Port 22"):
+        await resolve("trick.example", 22)
+
+
+async def test_the_browser_cannot_reach_this_computer() -> None:
+    """The real browser tries every way a page has. The private server must see nothing."""
+    hits: list[str] = []
+
+    class Private(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"secret")
+
+    private = background(ThreadingHTTPServer(("127.0.0.1", 0), Private))
+    port = private.server_port
+    page_html = f"""<img src="http://127.0.0.1:{port}/img"><iframe src="http://localhost:{port}/frame"></iframe>
+        <link rel="stylesheet" href="http://[::1]:{port}/css"><script src="http://127.0.0.1:{port}/js"></script>
+        <script>fetch("http://localhost:{port}/fetch", {{mode: "no-cors"}});
+        new WebSocket("ws://127.0.0.1:{port}/ws"); navigator.sendBeacon("http://127.0.0.1:{port}/ping")</script>"""
+
+    class Evil(Private):
+        def do_GET(self) -> None:
+            self.send_response(302 if self.path == "/go" else 200)
+            self.send_header("location", f"http://127.0.0.1:{port}/redirect")
+            self.send_header("content-type", "text/html")
+            self.end_headers()
+            self.wfile.write(page_html.encode())
+
+    evil = background(ThreadingHTTPServer(("127.0.0.1", 0), Evil))
+    allowed = frozenset({f"127.0.0.1:{evil.server_port}"})
+    async with (
+        GuardProxy(5, allowed) as proxy,
+        launch(proxy=proxy.url, args=BROWSER_ARGS) as browser,
+    ):
+        page = await browser.new_page()
+        answer = await page.goto(f"http://127.0.0.1:{evil.server_port}/")
+        assert answer and answer.status == 200
+        await page.wait_for_timeout(800)
+        answer = await page.goto(f"http://127.0.0.1:{evil.server_port}/go")
+        assert answer and answer.status == 403
+    assert hits == []
+    assert "127.0.0.1" in proxy.refused and "localhost" in proxy.refused
+    private.shutdown()
+    evil.shutdown()
+
+
+async def test_download_limit(shop: ThreadingHTTPServer) -> None:
+    async with GuardProxy(1, frozenset({f"127.0.0.1:{shop.server_port}"})) as proxy:
+        proxy.left = 1000
+        async with httpx2.AsyncClient(proxy=proxy.url, trust_env=False) as client:
+            with pytest.raises(httpx2.HTTPError):
+                await client.get(f"http://127.0.0.1:{shop.server_port}/en/")
+            answer = await client.get(f"http://127.0.0.1:{shop.server_port}/en/")
+        assert answer.status_code == 403 and "too much" in answer.text
+
+
+async def test_the_browser_gets_no_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from bharatready import browser as module
+
+    seen: dict[str, str] = {}
+
+    class Stop(Exception):
+        pass
+
+    class Fake:
+        async def __aenter__(self) -> Any:
+            async def start(**options: Any) -> None:
+                seen.update(options["env"])
+                raise Stop
+
+            fake = type("P", (), {})()
+            fake.chromium = type("C", (), {"launch": staticmethod(start)})()
+            return fake
+
+        async def __aexit__(self, *_: object) -> None:
+            pass
+
+    monkeypatch.setattr(module, "async_playwright", Fake)
+    for name in ("DATABASE_URL", "BHARATREADY_SECRET", "GITHUB_CLIENT_SECRET", "GEMINI_API_KEY"):
+        monkeypatch.setenv(name, "x")
+    with pytest.raises(Stop):
+        async with launch():
+            pass
+    assert "PATH" in {name.upper() for name in seen}
+    assert not [n for n in seen if "SECRET" in n or "DATABASE" in n or "KEY" in n]
+
+
+# --- Pages ---------------------------------------------------------------------------
+
+
+def test_both_languages_have_the_same_texts() -> None:
+    english, hindi = view.STRINGS["en"], view.STRINGS["hi"]
+    assert english.keys() == hindi.keys()
+    for key in english:
+        assert set(re.findall(r"{\w+}", english[key])) == set(re.findall(r"{\w+}", hindi[key])), key
+
+
+def test_scores() -> None:
+    def issue(severity: Any, selector: str, **more: Any) -> Issue:
+        return Issue(kind="cut_off", severity=severity, lang="hi", page="p", selector=selector,
+                     text="t", detail="d", **more)  # fmt: skip
+
+    report = Report(
+        url="u", source_lang="en", languages=["hi", "ta"], started_at="", seconds=1,
+        pages_checked=1, texts={"hi": 300, "ta": 10},
+        issues=[issue("breaks", "a"), issue("warning", "a"), issue("needs_review", "b"),
+                issue("breaks", "c", also_in_source=True)],
+    )  # fmt: skip
+    # One bad text of 300 is 99.67, which must not be shown as 100.
+    assert report.scores() == {"hi": 99, "ta": 100}
+    assert view.state(report, "hi") == "not_ready" and view.state(report, "ta") == "ready"
+
+
+@needs_database
+async def test_public_pages_and_protection(site: Site) -> None:
+    client = await site.visitor()
+    for path in ("/en/", "/hi/", "/en/demo", "/hi/demo"):
+        answer = await client.get(path)
+        assert answer.status_code == 200, path
+        assert "default-src 'none'" in answer.headers["content-security-policy"]
+        assert "style=" not in answer.text and "onclick" not in answer.text
+    images = re.findall(r"/demo/images/[\w-]+\.png", (await client.get("/en/demo")).text)
+    assert images and (await client.get(images[0])).headers["content-type"] == "image/png"
+    assert (await client.get("/", headers={"accept-language": "hi-IN"})).headers[
+        "location"
+    ] == "/hi/"
+    assert (await client.get("/health")).json() == {"status": "ok"}
+    for path in ("/xx/", "/en/nothing", "/en/runs/none", "/demo/images/..%2Fhistory.json"):
+        assert (await client.get(path)).status_code == 404, path
+    # Signed out: no list, and no changes.
+    assert (await client.get("/en/runs")).status_code == 302
+    for path in ("/api/runs", "/api/models", "/api/sites", "/api/account/delete"):
+        assert (await client.post(path, json={})).status_code == 401, path
+
+
+@needs_database
+async def test_sign_in(site: Site) -> None:
+    client = await site.visitor()
+    assert (await client.get("/auth/callback?code=7&state=guess")).status_code == 400
+    go = (await client.get("/login")).headers["location"]
+    state = parse_qs(urlsplit(go).query)["state"][0]
+    assert "scope" not in go  # It asks for nothing but the name.
+    assert (await client.get(f"/auth/callback?code=bad&state={state}")).status_code == 502
+    signed = await site.visitor(7)
+    assert (await signed.get("/en/runs")).status_code == 200
+    # Another site cannot use the visitor's session.
+    answer = await signed.post("/api/account/delete", headers={"origin": "https://evil.in"})
+    assert answer.status_code == 403
+    assert (await signed.post("/api/account/delete")).status_code == 200
+    assert (await signed.get("/en/runs")).status_code == 302
+
+
+@needs_database
+async def test_people_see_only_their_own_runs(site: Site) -> None:
+    run_id = await add_run(site.pool, 7, status="failed", error="<script>alert(1)</script>")
+    await site.pool.execute("INSERT INTO images VALUES ($1, 'a.png', 'x')", run_id)
+    owner, other = await site.visitor(7), await site.visitor(8)
+    page = await owner.get(f"/en/runs/{run_id}")
+    assert page.status_code == 200 and "<script>alert" not in page.text
+    paths = [f"/en/runs/{run_id}", f"/api/runs/{run_id}", f"/runs/{run_id}/images/a.png"]
+    for path in paths:
+        assert (await other.get(path)).status_code == 404
+    for action, body in (("share", {"public": True}), ("delete", {})):
+        assert (await other.post(f"/api/runs/{run_id}/{action}", json=body)).status_code == 404
+    assert (await owner.post(f"/api/runs/{run_id}/share", json={"public": True})).status_code == 200
+    stranger = await site.visitor()
+    for path in paths:
+        assert (await stranger.get(path)).status_code == 200
+    assert (await owner.post(f"/api/runs/{run_id}/delete")).status_code == 200
+    assert await site.pool.fetchval("SELECT count(*) FROM images") == 0
+
+
+# --- Checks --------------------------------------------------------------------------
+
+
+@needs_database
+async def test_a_whole_check(site: Site, shop: ThreadingHTTPServer) -> None:
+    client = await site.visitor(7)
+    bugs = '[{"target":"cart.title","css":"line-height:0.9;overflow:hidden"}]'
+    url = f"http://127.0.0.1:{shop.server_port}/{{lang}}/cart?bugs={bugs}"
+    answer = await client.post("/api/runs", json={"url": url, "languages": ["hi"]})
+    assert answer.status_code == 200, answer.text
+    run_id = answer.json()["id"]
+    assert (await client.get(f"/en/runs/{run_id}")).status_code == 200
+    run = await site.finished(run_id)
+    assert run["status"] == "done", run["error"]
+    assert run["progress"] is None and run["scores"]["hi"] < 100
+    for ui in ("en", "hi"):
+        page = (await client.get(f"/{ui}/runs/{run_id}")).text
+        assert 'class="compare"' in page
+        image = re.search(rf"/runs/{run_id}/images/[\w-]+\.png", page)
+        assert image and (await client.get(image[0])).content.startswith(b"\x89PNG")
+    assert run_id in (await client.get("/en/runs")).text
+
+
+@needs_database
+async def test_what_may_be_checked(site: Site, shop: ThreadingHTTPServer) -> None:
+    client = await site.visitor(7)
+
+    async def refused(url: str, languages: list[str] | None = None) -> str:
+        answer = await client.post("/api/runs", json={"url": url, "languages": languages or ["hi"]})
+        assert answer.status_code in (400, 422, 429), (url, answer.text)
+        return str(answer.json()["error"])
+
+    for url in ("file:///etc/passwd", "ftp://a.in/", "https://", "https://me:pw@a.in/", "nonsense",
+                "http://[::1/"):  # fmt: skip
+        assert "full address" in await refused(url)
+    assert "public internet" in await refused("http://127.0.0.1/{lang}/")
+    assert "public internet" in await refused("http://169.254.169.254/latest/")
+    assert "Port" in await refused("http://a.in:22/")
+    assert "at most 3" in await refused(address(shop), ["hi", "ta", "bn", "te"])
+    assert "from the list" in await refused(address(shop), ["xx"])
+    for _ in range(Limits().host_per_day):
+        await add_run(site.pool, 8, host="127.0.0.1", status="failed")
+    assert "often today" in await refused(address(shop))
+    for _ in range(Limits().runs_per_day):
+        await add_run(site.pool, 7, status="failed")
+    assert "checks a day" in await refused(address(shop))
+
+
+@needs_database
+async def test_confirming_a_site(site: Site, settings: Settings) -> None:
+    text = ["wrong"]
+
+    class Mine(BaseHTTPRequestHandler):
+        def log_message(self, *args: object) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(text[0].encode())
+
+    mine = background(ThreadingHTTPServer(("127.0.0.1", 0), Mine))
+    host = f"127.0.0.1:{mine.server_port}"
+    object.__setattr__(settings, "allow_private", settings.allow_private | {host})
+    client, other = await site.visitor(7), await site.visitor(8)
+    assert (await client.post("/api/sites", json={"host": host})).status_code == 400
+    found = re.search(r"bharatready-[0-9a-f]{32}", (await client.get("/en/sites")).text)
+    assert found
+    text[0] = found[0] + "\n"
+    # The text is different for everyone, so it proves nothing for another person.
+    assert (await other.post("/api/sites", json={"host": host})).status_code == 400
+    assert (await client.post("/api/sites", json={"host": host})).status_code == 200
+    languages = ["hi", "ta", "bn", "te"]
+    wanted = {"url": f"http://{host}/{{lang}}/", "languages": languages, "explore": True}
+    run_id = (await client.post("/api/runs", json=wanted)).json()["id"]
+    kept = await site.pool.fetchval("SELECT settings FROM runs WHERE id = $1", run_id)
+    assert kept["pages"] == Limits().owner_pages and kept["explore"]
+    mine.shutdown()
+
+
+# --- AI keys -------------------------------------------------------------------------
+
+
+class FakeAi(BaseHTTPRequestHandler):
+    def log_message(self, *args: object) -> None:
+        pass
+
+    def reply(self, status: int, body: object) -> None:
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def allowed(self) -> bool:
+        if KEY in self.headers.get("authorization", ""):
+            return True
+        self.reply(401, {"error": {"message": "bad key " + self.headers["authorization"]}})
+        return False
+
+    def do_GET(self) -> None:
+        if self.allowed():
+            models = ["gemini-helium", "gemini-4-argon", "gemini-3.8-flash"]
+            self.reply(200, {"object": "list", "data": [{"id": m} for m in models]})
+
+    def do_POST(self) -> None:
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if not self.allowed():
+            return
+        asked = json.loads(body["messages"][-1]["content"])
+        answer: dict[str, Any] = {"ok": True}
+        if "items" in asked:
+            answer = {"items": [{"id": i["id"], "verdict": "wrong" if n == 0 else "correct",
+                                 "reason": "Test reason.", "suggestion": ""}
+                                for n, i in enumerate(asked["items"])]}  # fmt: skip
+        self.reply(200, {
+            "id": "c", "object": "chat.completion", "created": 1, "model": body["model"],
+            "choices": [{"index": 0, "finish_reason": "stop",
+                         "message": {"role": "assistant", "content": json.dumps(answer)}}],
+        })  # fmt: skip
+
+
+@pytest.fixture
+def fake_ai(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    server = background(ThreadingHTTPServer(("127.0.0.1", 0), FakeAi))
+    url = f"http://127.0.0.1:{server.server_port}/v1"
+    monkeypatch.setitem(ai.PROVIDERS, "gemini", replace(ai.PROVIDERS["gemini"], base_url=url))
+    yield
+    server.shutdown()
+
+
+@needs_database
+async def test_visitors_use_their_own_key(
+    site: Site, shop: ThreadingHTTPServer, fake_ai: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = await site.visitor(7)
+    good = {"provider": "gemini", "key": KEY}
+    found = (await client.post("/api/models", json=good)).json()
+    assert found == {
+        "models": ["gemini-helium", "gemini-3.8-flash"],
+        "suggested": ["gemini-helium"],
+    }
+    wrong = await client.post("/api/models", json=good | {"key": "a-wrong-key-123"})
+    assert wrong.status_code == 400 and "a-wrong-key-123" not in wrong.text
+    odd = await client.post("/api/models", json={"provider": ["x"], "key": KEY})
+    assert odd.status_code == 422 and KEY not in odd.text
+    assert (await client.post("/api/models", json=good | {"provider": "ollama"})).status_code == 400
+
+    wanted = {
+        "url": address(shop) + "cart",
+        "languages": ["hi"],
+        "ai": good | {"model": "gemini-helium"},
+    }
+    run_id = (await client.post("/api/runs", json=wanted)).json()["id"]
+    run = await site.finished(run_id)
+    assert run["status"] == "done", run["error"]
+    page = (await client.get(f"/en/runs/{run_id}")).text
+    assert "Probably wrong" in page and "Test reason." in page
+    # The key is nowhere: not in memory, the database, the page or the log.
+    assert not site.worker.keys and KEY not in page and KEY not in caplog.text
+    assert KEY.encode() not in await everything(site.pool)
+
+
+async def everything(pool: Any) -> bytes:
+    import io
+    import zipfile
+
+    with zipfile.ZipFile(io.BytesIO(await db.backup(pool))) as archive:
+        return b"".join(archive.read(name) for name in archive.namelist())
+
+
+def test_no_key_means_no_ai(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The server's own keys, if it has any, must never be used for a visitor."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "server-key")
+    with pytest.raises(ValueError):
+        AiChoice("anthropic", "m", "").open(1)
+    assert KEY not in repr(AiChoice("gemini", "m", KEY))
+
+
+def test_database_addresses_from_neon() -> None:
+    url = "postgresql://u:p%40w@ep-a-pooler.ap-southeast-1.aws.neon.tech/db?sslmode=require&channel_binding=require"
+    assert db.address(url) == (url.replace("&channel_binding=require", ""), True)
+    assert db.address("postgresql://u@localhost/db") == ("postgresql://u@localhost/db", False)
+
+
+# --- The worker ----------------------------------------------------------------------
+
+
+@needs_database
+async def test_a_killed_worker_is_resumed(
+    settings: Settings, shop: ThreadingHTTPServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pool = await db.connect(settings.database_url)
+    wanted = {"languages": ["hi", "ta"], "source": "en", "pages": 4, "ai": "gemini:x"}
+    run_id = await add_run(pool, url=address(shop), settings=wanted)
+
+    class Line:
+        """The first worker's connection, which can be cut."""
+
+        cut = False
+
+        def __getattr__(self, name: str) -> Any:
+            if self.cut:
+                raise OSError("cut")
+            return getattr(pool, name)
+
+    line = Line()
+    first = asyncio.create_task(Worker(line, replace(settings, concurrency=1)).forever())  # type: ignore[arg-type]
+    done = 0
+    while done < 6:  # Two of twelve page views in the first translated language.
+        await asyncio.sleep(0.05)
+        done = await pool.fetchval("SELECT done FROM runs WHERE id = $1", run_id)
+
+    # Killed, not stopped: it gets no chance to hand the run back.
+    line.cut = True
+    first.cancel()
+    await asyncio.gather(first, return_exceptions=True)
+    assert await pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id) == "running"
+
+    second = Worker(pool, settings)
+    assert await db.claim(pool, second.name) is None  # It could still be alive.
+    await pool.execute("UPDATE runs SET seen_at = now() - interval '2 minutes'")
+    opened: list[str] = []
+    load = worker_module.run.__globals__["_load"]
+
+    async def counted(page: Any, url: str, timeout: int) -> None:
+        opened.append(url)
+        await load(page, url, timeout)
+
+    monkeypatch.setitem(worker_module.run.__globals__, "_load", counted)
+    found = await db.claim(pool, second.name)
+    assert found and found["attempts"] == 2
+    saved = len(found["progress"]["done"])
+    await second.work(found)
+    run = await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
+    assert run["status"] == "done", run["error"]
+    # Finished pages are not opened again, and the pages are not searched for again.
+    assert saved >= 6 and len(opened) == 12 - saved
+    assert run["report"]["pages_checked"] == 12
+    assert "AI key was only in its memory" in str(run["report"]["notes"])
+    await pool.close()
+
+
+@needs_database
+async def test_the_queue(settings: Settings) -> None:
+    pool = await db.connect(settings.database_url)
+    ids = [await add_run(pool) for _ in range(5)]
+    taken = await asyncio.gather(*(db.claim(pool, f"w{n}") for n in range(8)))
+    assert sorted(r["id"] for r in taken if r) == sorted(ids)  # Each run went to one worker.
+    # A run that kills its worker every time is given up.
+    await pool.execute("UPDATE runs SET seen_at = now() - interval '1 hour', attempts = 3")
+    assert await db.claim(pool, "w") is None
+    assert await pool.fetchval("SELECT count(*) FROM runs WHERE status = 'failed'") == 5
+    await pool.close()
+
+
+@needs_database
+async def test_stopping_the_server_hands_the_run_back(
+    settings: Settings, shop: ThreadingHTTPServer
+) -> None:
+    pool = await db.connect(settings.database_url)
+    wanted = {"languages": ["hi"], "source": "en", "pages": 3}
+    run_id = await add_run(pool, url=address(shop), settings=wanted)
+    task = asyncio.create_task(Worker(pool, settings).forever())
+    while not await pool.fetchval("SELECT done FROM runs WHERE id = $1", run_id):
+        await asyncio.sleep(0.05)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    run = await pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
+    assert (run["status"], run["attempts"]) == ("waiting", 0) and run["done"]
+    await pool.close()
+
+
+@needs_database
+async def test_backup_and_restore(settings: Settings, shop: ThreadingHTTPServer) -> None:
+    pool = await db.connect(settings.database_url)
+    run_id = await add_run(pool, status="done", scores={"hi": 97}, report={"a": 'हिन्दी \\ "\n\t'})
+    await pool.execute("INSERT INTO images VALUES ($1, 'a.png', $2)", run_id, bytes(range(256)))
+    before = [await pool.fetch(f"SELECT * FROM {t}") for t in db.TABLES]
+    saved = await db.backup(pool)
+    with pytest.raises(ValueError, match="already has"):
+        await db.restore(pool, saved)
+    # The disaster: everything is gone, tables included.
+    await pool.execute("DROP TABLE users, sites, runs, images")
+    await pool.close()
+    pool = await db.connect(settings.database_url)
+    assert await db.restore(pool, saved) == {"users": 1, "sites": 0, "runs": 1, "images": 1}
+    assert [await pool.fetch(f"SELECT * FROM {t}") for t in db.TABLES] == before
+    await pool.close()
+
+
+@needs_database
+async def test_old_reports_are_deleted(settings: Settings) -> None:
+    pool = await db.connect(settings.database_url)
+    run_id = await add_run(pool, status="done", scores={"hi": 97}, report={"a": 1})
+    await pool.execute("INSERT INTO images VALUES ($1, 'a.png', 'x')", run_id)
+    await pool.execute("UPDATE runs SET finished_at = now() - interval '31 days'")
+    await db.clean_up(pool, 30)
+    run = await pool.fetchrow("SELECT * FROM runs")
+    assert run["report"] is None and run["scores"] == {"hi": 97}
+    assert await pool.fetchval("SELECT count(*) FROM images") == 0
+    await pool.close()
+
+
+# --- Reports from the Action -----------------------------------------------------------
+
+
+@needs_database
+async def test_reports_from_github_actions(site: Site, github: str) -> None:
+    now = int(time.time())
+    claims = {
+        "iss": github, "aud": BASE, "iat": now, "exp": now + 300, "run_id": "55",
+        "repository": "user7/shop", "repository_owner_id": "7", "ref": "refs/heads/main",
+    }  # fmt: skip
+
+    def token(key: Any = GitHub.key, **changes: Any) -> dict[str, str]:
+        made = jwt.encode(claims | changes, key, "RS256", headers={"kid": "k1"})
+        return {"authorization": f"Bearer {made}"}
+
+    report = view.demo()[1].model_dump_json()
+    client = await site.visitor()
+
+    async def send(headers: dict[str, str], body: str = report) -> httpx2.Response:
+        return await client.post("/api/reports", content=body, headers=headers)
+
+    assert (await send(token())).status_code == 403  # The owner has not signed in yet.
+    owner = await site.visitor(7)
+    fake = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    for bad in ({}, token(fake), token(aud="https://other.in"), token(exp=now - 99),
+                token(iss="https://evil.in"), token(repository="a/b/../../x"),
+                {"authorization": "Bearer nonsense"}):  # fmt: skip
+        assert (await send(bad)).status_code == 401, bad
+    assert (await send(token(), "{}")).status_code == 422
+    assert (await send(token(), "x" * 3_000_001)).status_code == 413
+    answer = await send(token())
+    assert answer.status_code == 200, answer.text
+    page = await owner.get(urlsplit(answer.json()["url"]).path)
+    assert "user7/shop (main)" in page.text and "actions/runs/55" in page.text
+    assert "<img" not in page.text
+
+
+# --- The website in a real browser, and checked by BharatReady itself -------------------
+
+
+@pytest.fixture
+async def running(settings: Settings) -> AsyncIterator[str]:
+    import socket
+
+    import uvicorn
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    url = f"http://127.0.0.1:{port}"
+    app = create_app(replace(settings, base_url=url))
+    server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
+    task = asyncio.create_task(server.serve())
+    while not server.started:
+        await asyncio.sleep(0.05)
+    yield url
+    server.should_exit = True
+    await task
+
+
+@needs_database
+async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_ai: None) -> None:
+    async with launch() as browser:
+        context = await browser.new_context(viewport={"width": 360, "height": 800})
+        page = await context.new_page()
+        problems: list[str] = []
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: problems.append(str(e)))
+
+        await page.goto(f"{running}/en/")
+        await page.get_by_role("link", name="Sign in with GitHub").first.click()
+        await page.get_by_label("Website address").fill(address(shop) + "cart")
+        await page.get_by_label("AI company").select_option("gemini")
+        await page.get_by_label("Your key").fill(KEY)
+        await page.get_by_role("button", name="Show models").click()
+        models = page.get_by_label("Model", exact=True)
+        await models.wait_for()
+        assert await models.locator("option").all_inner_texts() == [
+            "gemini-helium (recommended)", "gemini-3.8-flash",
+        ]  # fmt: skip
+        await page.get_by_role("button", name="Start the check").click()
+        await page.wait_for_url("**/runs/*")
+        await page.get_by_role("heading", name="Problems by language").wait_for(timeout=60_000)
+        await page.get_by_text("Probably wrong").first.wait_for()
+
+        await page.goto(f"{running}/hi/demo")
+        slider = page.locator(".compare input").first
+        old = page.locator(".compare .old").first
+        await slider.scroll_into_view_if_needed()
+        before = await old.evaluate("e => getComputedStyle(e).clipPath")
+        await slider.fill("90")
+        assert await old.evaluate("e => getComputedStyle(e).clipPath") != before
+        wide = "document.documentElement.scrollWidth > innerWidth"
+        for path in ("en/", "hi/", "en/demo", "hi/demo", "hi/runs", "hi/sites"):
+            await page.goto(f"{running}/{path}")
+            assert not await page.evaluate(wide), path
+        assert problems == []
+
+
+@needs_database
+async def test_bharatready_checks_its_own_website(running: str) -> None:
+    from bharatready.runner import Options, run
+
+    report = await run(Options(url=f"{running}/{{lang}}/", languages=["hi"], max_pages=5))
+    assert report.pages_checked >= 4 and not report.errors
+    assert [(i.kind, i.text, i.detail) for i in report.translation_issues()] == []
+
+
+def test_the_example_is_complete() -> None:
+    runs, report = view.demo()
+    folder = files("bharatready_web").joinpath("demo/images")
+    for issue in report.issues:
+        for shot in (issue.screenshot, issue.fix and issue.fix.screenshot):
+            assert not shot or folder.joinpath(shot.split("/")[-1]).is_file()
+    assert len(runs) == 3 and report.has_baseline

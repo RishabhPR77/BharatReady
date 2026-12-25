@@ -70,5 +70,19 @@
     }
     return { overlaps, width: document.documentElement.scrollWidth };
   }
-  return { targets, apply, harm };
+  // Shows another text in place of the current one, if the element holds nothing else.
+  function reword(selector, text) {
+    const el = document.querySelector(selector);
+    const nodes = el ? [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()) : [];
+    if (nodes.length !== 1 || el.children.length) return false;
+    window.__bharatreadyText = [nodes[0], nodes[0].data];
+    nodes[0].data = text;
+    return true;
+  }
+  function restore() {
+    const [node, text] = window.__bharatreadyText || [];
+    if (node) node.data = text;
+    delete window.__bharatreadyText;
+  }
+  return { targets, apply, harm, reword, restore };
 }

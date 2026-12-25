@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ t("status_" ~ run["status"]) }}{% endblock %}
+{% block main %}
+<h1 class="address" translate="no">{{ run["label"] or run["url"] }}</h1>
+{% if run["status"] in ("waiting", "running") %}
+<section id="progress" data-run="{{ run['id'] }}" data-waiting="{{ t('status_waiting') }}" data-looking="{{ t('progress_start') }}" data-text="{{ t('progress') }}">
+  <p id="progress-text" aria-live="polite">{% if run["status"] == "waiting" %}{{ t("status_waiting") }}{% elif run["total"] %}{{ t("progress", done=run["done"], total=run["total"]) }}{% else %}{{ t("progress_start") }}{% endif %}</p>
+  <progress max="{{ run['total'] or 1 }}" value="{{ run['done'] }}" aria-labelledby="progress-text"></progress>
+  <p class="soft">{{ t("progress_note") }}</p>
+</section>
+{% elif run["status"] == "done" %}<p>{{ t("report_deleted") }}</p>
+{% else %}<h2>{{ t("status_failed") }}</h2><p lang="en" translate="no">{{ run["error"] }}</p>
+{% endif %}
+{% if owner %}<p><button class="danger" data-post="/api/runs/{{ run['id'] }}/delete" data-sure="{{ t('delete_sure') }}">{{ t("delete") }}</button></p>{% endif %}
+{% endblock %}

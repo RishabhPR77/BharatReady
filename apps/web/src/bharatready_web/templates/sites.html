@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ t("sites_title") }}{% endblock %}
+{% block main %}
+<h1>{{ t("sites_title") }}</h1>
+<p class="lead">{{ t("sites_text") }}</p>
+{% if sites %}<ul>{% for s in sites %}<li><strong translate="no">{{ s["host"] }}</strong> · {{ t("sites_confirmed") }}</li>{% endfor %}</ul>{% endif %}
+<ol>
+  <li>{{ t("sites_step_1") }}<br><code translate="no">/.well-known/bharatready.txt</code></li>
+  <li>{{ t("sites_step_2") }}<br><code translate="no">{{ proof }}</code></li>
+  <li>{{ t("sites_step_3") }}</li>
+</ol>
+<form id="confirm-site">
+  <label for="host">{{ t("sites_host") }}</label>
+  <input id="host" name="host" required maxlength="253" placeholder="example.in" translate="no" autocapitalize="off" spellcheck="false">
+  <button>{{ t("sites_verify") }}</button>
+</form>
+{% endblock %}

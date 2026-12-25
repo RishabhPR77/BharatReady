@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -12,7 +13,9 @@ from pathlib import Path
 
 from playwright.async_api import Browser, BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
+from pydantic import BaseModel
 
+from bharatready.advice import MeaningReview, shorter
 from bharatready.browser import PHONE, collect, launch, open_context, settle
 from bharatready.checks.pairs import MeaningModel, compare
 from bharatready.checks.run import check_items
@@ -21,9 +24,33 @@ from bharatready.explore import StepFailed, View, click, explore
 from bharatready.fix import LAYOUT_KINDS, Fixer, apply_css
 from bharatready.glossary import Glossary
 from bharatready.languages import Language, get_language, script_counts
+from bharatready.llm import AiError, Llm
 from bharatready.models import Issue, PageError, Report, TextItem
 from bharatready.source import SourceTree
 from bharatready.urls import SiteUrls, normalise
+
+
+class SavedControl(BaseModel):
+    problems: list[tuple[str, str]] = []
+    texts: list[tuple[str, str, str]] = []
+
+
+class Progress(BaseModel):
+    """Everything needed to go on after a crash, without opening finished pages again."""
+
+    views: list[View] = []
+    control: dict[int, SavedControl] = {}
+    # Finished views, as "language:number".
+    done: list[str] = []
+    found: list[Issue] = []
+    texts: dict[str, list[str]] = {}
+    errors: list[PageError] = []
+    skipped: list[PageError] = []
+    blocked: list[str] = []
+    notes: list[str] = []
+    checked: int = 0
+    # Page views needed in total. Zero until the pages are known.
+    total: int = 0
 
 
 @dataclass
@@ -47,6 +74,16 @@ class Options:
     session: Path | None = None
     fix: bool = False
     source_tree: SourceTree | None = None
+    # Used only to suggest shorter wording. Its opinions are added after the run.
+    llm: Llm | None = None
+    # Let the AI model read every translation, not only the unclear ones.
+    ai_meaning: bool = False
+    # Settings for the browser itself, used by the hosted version.
+    proxy: str | None = None
+    browser_args: Sequence[str] = ()
+    # Where to go on from, and what to call whenever a page is finished.
+    resume: Progress | None = None
+    save: Callable[[Progress], Awaitable[None]] | None = None
 
 
 class LoadError(Exception):
@@ -194,6 +231,11 @@ class Control:
     texts: Texts = field(default_factory=dict)
 
 
+def _stopping() -> bool:
+    task = asyncio.current_task()
+    return bool(task and task.cancelling())
+
+
 async def run(options: Options) -> Report:
     return await _Run(options).report()
 
@@ -209,7 +251,25 @@ class _Run:
         self.errors: list[PageError] = []
         self.skipped: list[PageError] = []
         self.blocked: list[str] = []
+        self.notes: list[str] = []
+        self.texts: dict[str, set[str]] = {}
         self.checked = 0
+        self.done: list[str] = []
+        self.views: list[View] = []
+        self.control: dict[View, Control] = {}
+        self.reader = MeaningReview(options.llm) if options.llm and options.ai_meaning else None
+        if old := options.resume:
+            self.found = {i.fingerprint: i for i in old.found}
+            self.errors, self.skipped = list(old.errors), list(old.skipped)
+            self.blocked, self.notes = list(old.blocked), list(old.notes)
+            self.texts = {lang: set(texts) for lang, texts in old.texts.items()}
+            self.checked = old.checked
+            self.done, self.views = list(old.done), list(old.views)
+            self.control = {
+                old.views[n]: Control(set(c.problems), {(a, b): t for a, b, t in c.texts})
+                for n, c in old.control.items()
+            }
+        self._saving = asyncio.Lock()
         self.shots = options.out / "screenshots" if options.out else None
         if self.shots:
             self.shots.mkdir(parents=True, exist_ok=True)
@@ -225,6 +285,31 @@ class _Run:
             clicking=o.explore > 0,
         )  # fmt: skip
 
+    async def finished(self, lang: Language, view: View) -> None:
+        self.done.append(f"{lang.code}:{self.views.index(view)}")
+        await self.save()
+
+    async def save(self) -> None:
+        if not self.options.save:
+            return
+        async with self._saving:
+            await self.options.save(
+                Progress(
+                    views=self.views, done=self.done, found=list(self.found.values()),
+                    control={
+                        self.views.index(v): SavedControl(
+                            problems=sorted(c.problems),
+                            texts=[(a, b, t) for (a, b), t in c.texts.items()],
+                        )
+                        for v, c in self.control.items()
+                    },
+                    texts={lang: sorted(texts) for lang, texts in self.texts.items()},
+                    errors=self.errors, skipped=self.skipped, blocked=self.blocked,
+                    notes=self.notes, checked=self.checked,
+                    total=len(self.views) * (len(self.targets) + 1),
+                )
+            )  # fmt: skip
+
     async def load(self, page: Page, url: str) -> None:
         await _load(page, url, self.options.timeout_ms)
 
@@ -239,6 +324,8 @@ class _Run:
         self, context: BrowserContext, lang: Language, view: View, control: Control
     ) -> Control:
         url = self.urls.translate(view.url, lang.code)
+        if f"{lang.code}:{self.views.index(view)}" in self.done:
+            return self.control.get(view, Control())
         async with self.limit:
             page = await context.new_page()
             try:
@@ -246,7 +333,13 @@ class _Run:
                 issues, texts = await check_page(page, lang, url, self.options, control.texts)
                 self.checked += 1
                 if lang == self.source:
-                    return Control({_problem_key(i) for i in issues}, texts)
+                    self.control[view] = Control({_problem_key(i) for i in issues}, texts)
+                    return self.control[view]
+                if self.reader:
+                    issues = await self.read(issues, texts, control.texts, lang, url)
+                self.texts.setdefault(lang.code, set()).update(
+                    f"{selector}|{text}" for (selector, _), text in texts.items()
+                )
                 new = []
                 for issue in issues:
                     if first := self.found.get(issue.fingerprint):
@@ -260,7 +353,8 @@ class _Run:
                     if self.shots:
                         issue.screenshot = await _screenshot(page, issue, self.shots)
                 if self.options.fix:
-                    await self.repair(page, lang, [i for i in new if not i.also_in_source])
+                    bugs = [i for i in new if not i.also_in_source]
+                    await self.repair(page, lang, bugs, control.texts)
             except StepFailed as error:
                 self.skipped.append(PageError(lang=lang.code, page=url, error=str(error)))
             except (LoadError, PlaywrightError) as error:
@@ -268,14 +362,51 @@ class _Run:
                 self.errors.append(PageError(lang=lang.code, page=url, error=message))
             finally:
                 await page.close()
+                # Also after a failure, which is written down. Not when the run is stopped.
+                if not _stopping():
+                    await self.finished(lang, view)
         return Control()
 
-    async def repair(self, page: Page, lang: Language, issues: list[Issue]) -> None:
+    async def read(
+        self, issues: list[Issue], texts: Texts, english: Texts, lang: Language, url: str
+    ) -> list[Issue]:
+        """Add what the AI model thinks is translated wrongly."""
+        assert self.reader
+        pairs = [
+            (TextItem(selector=key[0], text=text, rect=(0, 0, 0, 0)), english[key])
+            for key, text in texts.items()
+            if key in english and script_counts(text).get(lang.script)
+        ]
+        found = await asyncio.to_thread(self.reader.check, pairs, lang.code, url)
+        if self.reader.stopped:
+            self.notes.append(f"The AI did not read every text: {self.reader.stopped}")
+        known = {i.fingerprint: i for i in issues}
+        for issue in found:
+            if same := known.get(issue.fingerprint):
+                same.opinion = issue.opinion
+            else:
+                known[issue.fingerprint] = issue
+        return list(known.values())
+
+    async def repair(self, page: Page, lang: Language, issues: list[Issue], english: Texts) -> None:
         fixer = Fixer(page, lang, DEFAULT_KEEP | self.options.keep)
         for issue in issues:
             issue.fix = await fixer.attempt(issue)
             if issue.fix and self.shots:
                 issue.fix.screenshot = await _screenshot(page, issue, self.shots, "-fixed")
+        # New wording is the last resort: only for text that no style change could fit.
+        for issue in issues:
+            original = english.get((issue.selector, "text"))
+            llm = self.options.llm
+            if llm and original and issue.kind == "cut_off" and not issue.fix:
+                try:
+                    options = await asyncio.to_thread(
+                        shorter, llm, original, issue.text, lang.code, self.options.glossary
+                    )
+                except AiError as error:
+                    self.notes.append(f"No shorter wording for some texts: {error}")
+                    return
+                issue.wording = await fixer.fitting(issue, options)
 
     async def check_language(
         self, browser: Browser, lang: Language, views: list[View], control: dict[View, Control]
@@ -321,20 +452,27 @@ class _Run:
             if issue.fix and issue.lang == lang.code:
                 issue.fix.verified = not broke_something and issue.fingerprint not in bad
 
+    async def find_views(self, browser: Browser) -> None:
+        options = self.options
+        async with self.context(browser, self.source) as context:
+            await _wait_for_site(context, self.urls.start(self.source.code), options.wait_seconds)
+            pages, self.errors = await crawl(context, self.urls, options)
+            views: list[View] = []
+            if options.explore:
+                page = await context.new_page()
+                views, more = await explore(page, pages, self.urls, self.load, options.explore)
+                pages += more[: max(0, options.max_pages - len(pages))]
+                await page.close()
+            self.views = list(dict.fromkeys([*map(View, pages), *views]))
+        await self.save()
+
     async def report(self) -> Report:
         options, source = self.options, self.source
         started, clock = datetime.now(UTC), time.monotonic()
-        async with launch() as browser:
-            async with self.context(browser, source) as context:
-                await _wait_for_site(context, self.urls.start(source.code), options.wait_seconds)
-                pages, self.errors = await crawl(context, self.urls, options)
-                views: list[View] = []
-                if options.explore:
-                    page = await context.new_page()
-                    views, more = await explore(page, pages, self.urls, self.load, options.explore)
-                    pages += more[: max(0, options.max_pages - len(pages))]
-                    await page.close()
-                views = [*map(View, pages), *views]
+        async with launch(proxy=options.proxy, args=options.browser_args) as browser:
+            if not self.views:
+                await self.find_views(browser)
+            views = self.views
             # The source language is the control: its problems are not translation bugs.
             control = await self.check_language(browser, source, views, {})
             await asyncio.gather(
@@ -358,8 +496,10 @@ class _Run:
             started_at=started.isoformat(timespec="seconds"),
             seconds=round(time.monotonic() - clock, 1),
             pages_checked=self.checked,
+            texts={lang: len(texts) for lang, texts in self.texts.items()},
             issues=issues,
             errors=self.errors,
             skipped=self.skipped,
+            notes=list(dict.fromkeys(self.notes)),
             blocked_requests=sorted(set(self.blocked)),
         )

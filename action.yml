@@ -36,6 +36,15 @@ inputs:
   source-dir:
     description: "Folder with your site's code, to name the file each problem is in"
     default: "."
+  ai-model:
+    description: "AI model for a second opinion on unclear cases, as PROVIDER:MODEL"
+    default: ""
+  ai-key:
+    description: "Your key for that provider. Always pass it from a secret"
+    default: ""
+  dashboard-url:
+    description: "Also send the results to this BharatReady website. Needs the id-token: write permission"
+    default: ""
   allow-requests:
     description: "Patterns of POST addresses that are safe to call, one per line"
     default: ""
@@ -97,6 +106,8 @@ runs:
         BR_EXPLORE: ${{ inputs.explore }}
         BR_FIX: ${{ inputs.fix }}
         BR_SOURCE_DIR: ${{ inputs.source-dir }}
+        BR_AI_MODEL: ${{ inputs.ai-model }}
+        BR_AI_KEY: ${{ inputs.ai-key }}
         BR_ALLOW_REQUESTS: ${{ inputs.allow-requests }}
         BR_WAIT: ${{ inputs.wait-seconds }}
         BR_NAME: ${{ inputs.name }}
@@ -129,6 +140,7 @@ runs:
         # Pull requests from forks have a read-only token. comment/action.yml handles those.
         BR_PULL: ${{ inputs.comment == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number || '' }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
+        BR_DASHBOARD: ${{ inputs.dashboard-url }}
       run: bash "$GITHUB_ACTION_PATH/action/publish.sh"
 
     - name: Prepare results for later runs

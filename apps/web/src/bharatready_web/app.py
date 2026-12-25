@@ -1,0 +1,559 @@
+"""The website: pages for people, and a small API used by those pages and the Action."""
+
+import asyncio
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import time
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from importlib.resources import files
+from pathlib import Path
+from typing import Annotated, Any, TypeVar
+from urllib.parse import urlsplit
+
+import httpx2
+from bharatready.languages import LANGUAGES
+from bharatready.llm import PROVIDERS, AiError, try_out
+from bharatready.models import Report
+from bharatready.urls import SiteUrls
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from jinja2 import Environment, PackageLoader, StrictUndefined
+from pydantic import BaseModel, Field, ValidationError
+from starlette.exceptions import HTTPException
+from starlette.middleware.sessions import SessionMiddleware
+
+from bharatready_web import db, view
+from bharatready_web.config import Settings
+from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
+from bharatready_web.guard import GuardProxy, NotAllowed, resolve
+from bharatready_web.worker import AiChoice, Worker, finish
+
+ONLINE = {p.id: p for p in PROVIDERS.values() if p.needs_key}
+HEADERS = {
+    # Nothing from other sites, and no scripts or styles inside the page itself, so text
+    # from a checked website cannot run here even if escaping failed somewhere.
+    "Content-Security-Policy": (
+        "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+BODY_LIMIT = 20_000
+REPORT_LIMIT = 3_000_000
+
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class Problem(Exception):
+    """Something to tell the visitor."""
+
+    def __init__(self, message: str, status: int = 400) -> None:
+        self.message, self.status = message, status
+
+
+class AiFields(BaseModel):
+    provider: str = Field(max_length=30)
+    model: str = Field(default="", max_length=200)
+    key: str = Field(min_length=8, max_length=500, repr=False)
+
+
+class NewRun(BaseModel):
+    url: str = Field(max_length=500)
+    languages: list[str] = Field(min_length=1, max_length=len(LANGUAGES))
+    explore: bool = False
+    ai: AiFields | None = None
+
+
+class Host(BaseModel):
+    host: str = Field(max_length=253)
+
+
+class Sharing(BaseModel):
+    public: bool
+
+
+class Often:
+    """Limits how often one person may do something. In memory, which is enough here."""
+
+    def __init__(self, times: int, seconds: float) -> None:
+        self.times, self.seconds = times, seconds
+        self.seen: dict[int, deque[float]] = defaultdict(deque)
+
+    def check(self, user: int) -> None:
+        now, seen = time.monotonic(), self.seen[user]
+        while seen and seen[0] < now - self.seconds:
+            seen.popleft()
+        if len(seen) >= self.times:
+            raise Problem("That was too often. Please wait a few minutes.", 429)
+        seen.append(now)
+
+
+def ai_choice(fields: AiFields) -> AiChoice:
+    if fields.provider not in ONLINE:
+        raise Problem("Choose one of the listed AI companies.")
+    key = fields.key.strip()
+    if not re.fullmatch(r"[\x21-\x7e]+", key):
+        raise Problem("That does not look like a key. Copy it again without spaces.")
+    return AiChoice(fields.provider, fields.model, key)
+
+
+def site_of(url: str) -> tuple[str, int]:
+    """The host and port of an address, if it is one that may be checked."""
+    try:
+        parts = urlsplit(SiteUrls(url).start("en"))
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+    except ValueError as error:
+        raise Problem("Write a full address, such as https://example.in/{lang}/") from error
+    if not parts.hostname or parts.username is not None or parts.password is not None:
+        raise Problem("Write a full address, such as https://example.in/{lang}/")
+    return parts.hostname.lower(), port
+
+
+def create_app(settings: Settings) -> FastAPI:
+    limits = settings.limits
+    pages = Environment(
+        loader=PackageLoader("bharatready_web"), autoescape=True, undefined=StrictUndefined,
+        trim_blocks=True, lstrip_blocks=True,
+    )  # fmt: skip
+    pages.filters["india"] = view.india
+    tokens = ActionTokens(settings)
+    model_lists, confirmations = Often(20, 600), Often(10, 600)
+    demo_runs, demo_report = view.demo()
+    demo_images = Path(str(files("bharatready_web").joinpath("demo/images")))
+
+    @asynccontextmanager
+    async def life(app: FastAPI) -> AsyncIterator[None]:
+        app.state.pool = await db.connect(settings.database_url)
+        app.state.worker = Worker(app.state.pool, settings)
+        await db.clean_up(app.state.pool, limits.keep_days)
+        task = asyncio.create_task(app.state.worker.forever())
+        yield
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await app.state.pool.close()
+
+    app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
+    app.mount("/static", StaticFiles(packages=[("bharatready_web", "static")]))
+
+    @app.middleware("http")
+    async def protect(
+        request: Request, following: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response: Response
+        # Other sites cannot make a signed-in visitor's browser change anything here.
+        # Uploaded reports come from GitHub Actions and carry their own proof instead.
+        if (
+            request.method not in ("GET", "HEAD")
+            and request.url.path != "/api/reports"
+            and request.headers.get("origin") != settings.base_url
+        ):
+            response = JSONResponse({"error": "This request came from another site."}, 403)
+        else:
+            response = await following(request)
+        response.headers.update(HEADERS)
+        if settings.https:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if not request.url.path.startswith(("/static/", "/demo/")):
+            response.headers["Cache-Control"] = "private, no-store"
+        return response
+
+    app.add_middleware(
+        SessionMiddleware, secret_key=settings.secret, session_cookie="bharatready",
+        max_age=14 * 86400, same_site="lax", https_only=settings.https,
+    )  # fmt: skip
+
+    # --- Helpers -------------------------------------------------------------------
+
+    async def visitor(request: Request) -> Any:
+        """The signed-in user, or None."""
+        if not (user := request.session.get("user")):
+            return None
+        return await request.app.state.pool.fetchrow("SELECT * FROM users WHERE id = $1", user)
+
+    async def member(user: Annotated[Any, Depends(visitor)]) -> Any:
+        if not user:
+            raise Problem("Please sign in first.", 401)
+        return user
+
+    Visitor = Annotated[Any, Depends(visitor)]
+    Member = Annotated[Any, Depends(member)]
+
+    async def body(request: Request, limit: int) -> bytes:
+        data = b""
+        async for part in request.stream():
+            data += part
+            if len(data) > limit:
+                raise Problem("That is too much data.", 413)
+        return data
+
+    async def fields(request: Request, shape: type[T]) -> T:
+        try:
+            return shape.model_validate_json(await body(request, BODY_LIMIT))
+        except ValidationError as error:
+            # Only the name of the field. The value could be a key.
+            where = ".".join(str(p) for p in error.errors()[0]["loc"]) or "request"
+            raise Problem(f"Please check this field: {where}", 422) from None
+
+    def page(ui: str, name: str, user: Any, status: int = 200, **values: Any) -> HTMLResponse:
+        html = pages.get_template(name).render(
+            t=view.translator(ui), ui=ui, user=user, native=view.NATIVE, limits=limits,
+            other="en" if ui == "hi" else "hi", can_sign_in=bool(settings.github_id),
+            path=values.pop("path", ""), **values,
+        )  # fmt: skip
+        return HTMLResponse(html, status)
+
+    def language(ui: str) -> str:
+        if ui not in view.UI:
+            raise HTTPException(404)
+        return ui
+
+    Ui = Annotated[str, Depends(language)]
+
+    async def confirmed(pool: Any, user: int, host: str) -> bool:
+        return bool(
+            await pool.fetchval(
+                """SELECT 1 FROM sites WHERE user_id = $1 AND host = $2
+                   AND verified_at > now() - interval '90 days'""",
+                user, host,
+            )
+        )  # fmt: skip
+
+    async def readable(request: Request, run_id: str, user: Any) -> Any:
+        run = await request.app.state.pool.fetchrow("SELECT * FROM runs WHERE id = $1", run_id)
+        # The same answer for "missing" and "not yours", so addresses cannot be guessed.
+        if not run or not (run["public"] or (user and run["user_id"] == user["id"])):
+            raise HTTPException(404)
+        return run
+
+    # --- Errors --------------------------------------------------------------------
+
+    def failure(request: Request, message: str | None, status: int) -> Response:
+        if request.url.path.startswith(("/api/", "/static/")):
+            return JSONResponse({"error": message or "Not found."}, status)
+        ui = request.url.path.split("/")[1]
+        return page(
+            ui if ui in view.UI else "en", "error.html", None, status, message=message
+        )  # fmt: skip
+
+    @app.exception_handler(Problem)
+    async def on_problem(request: Request, error: Problem) -> Response:
+        return failure(request, error.message, error.status)
+
+    @app.exception_handler(HTTPException)
+    async def on_http(request: Request, error: HTTPException) -> Response:
+        return failure(request, None if error.status_code == 404 else error.detail,
+                       error.status_code)  # fmt: skip
+
+    @app.exception_handler(RequestValidationError)
+    async def on_invalid(request: Request, error: RequestValidationError) -> Response:
+        return failure(request, "This request is not valid.", 422)
+
+    # --- Pages ---------------------------------------------------------------------
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        # Without the database, so that uptime checks do not keep it awake.
+        return {"status": "ok"}
+
+    @app.get("/")
+    async def root(request: Request) -> Response:
+        wanted = request.headers.get("accept-language", "").lower()
+        return RedirectResponse("/hi/" if wanted.startswith("hi") else "/en/", 302)
+
+    # Before the pages, because /{ui}/runs/... would match this address too.
+    @app.get("/api/runs/{run_id}")
+    async def status(request: Request, run_id: str, user: Visitor) -> dict[str, Any]:
+        run = await readable(request, run_id, user)
+        return {key: run[key] for key in ("status", "done", "total", "error")}
+
+    @app.get("/{ui}/")
+    async def home(ui: Ui, user: Visitor) -> Response:
+        return page(ui, "home.html", user, providers=ONLINE, languages=[*LANGUAGES][1:])
+
+    @app.get("/{ui}/demo")
+    async def demo(ui: Ui, user: Visitor) -> Response:
+        return page(
+            ui, "report.html", user, path="demo", demo=True, run=None, report=demo_report,
+            images="/demo/images", owner=False, **report_values(demo_report),
+            trends=view.trends(demo_runs), runs=demo_runs,
+        )  # fmt: skip
+
+    @app.get("/demo/images/{name}")
+    async def demo_image(name: str) -> Response:
+        if not re.fullmatch(r"[\w-]+\.png", name) or not (demo_images / name).is_file():
+            raise HTTPException(404)
+        return Response((demo_images / name).read_bytes(), media_type="image/png")
+
+    def report_values(report: Report) -> dict[str, Any]:
+        return {
+            "scores": report.scores(), "grid": view.grid(report),
+            "groups": view.by_language(report),
+            "states": {lang: view.state(report, lang) for lang in report.languages},
+        }  # fmt: skip
+
+    @app.get("/{ui}/runs")
+    async def runs(request: Request, ui: Ui, user: Visitor) -> Response:
+        if not user:
+            return RedirectResponse(f"/{ui}/", 302)
+        rows = await request.app.state.pool.fetch(
+            """SELECT id, url, host, label, status, done, total, scores, problems, created_at
+               FROM runs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200""",
+            user["id"],
+        )
+        sites: dict[str, list[Any]] = {}
+        for row in rows:
+            sites.setdefault(row["label"].split(" (")[0] or row["url"], []).append(row)
+        return page(
+            ui, "runs.html", user, path="runs",
+            sites=[(name, found, view.trends(found[::-1])) for name, found in sites.items()],
+        )  # fmt: skip
+
+    @app.get("/{ui}/runs/{run_id}")
+    async def one_run(request: Request, ui: Ui, run_id: str, user: Visitor) -> Response:
+        run = await readable(request, run_id, user)
+        report = Report.model_validate(run["report"]) if run["report"] else None
+        values = report_values(report) if report else {}
+        return page(
+            ui, "report.html" if report else "progress.html", user, path=f"runs/{run_id}",
+            demo=False, run=run, report=report, images=f"/runs/{run_id}/images",
+            owner=bool(user and run["user_id"] == user["id"]), trends=[], runs=[], **values,
+        )  # fmt: skip
+
+    @app.get("/runs/{run_id}/images/{name}")
+    async def image(request: Request, run_id: str, name: str, user: Visitor) -> Response:
+        await readable(request, run_id, user)
+        data = await request.app.state.pool.fetchval(
+            "SELECT data FROM images WHERE run_id = $1 AND name = $2", run_id, name
+        )
+        if data is None:
+            raise HTTPException(404)
+        return Response(bytes(data), media_type="image/png")
+
+    def proof(user: int) -> str:
+        """The text that shows a site belongs to this user. Different for everyone."""
+        made = hmac.new(settings.secret.encode(), f"site:{user}".encode(), hashlib.sha256)
+        return f"bharatready-{made.hexdigest()[:32]}"
+
+    @app.get("/{ui}/sites")
+    async def sites(request: Request, ui: Ui, user: Visitor) -> Response:
+        if not user:
+            return RedirectResponse(f"/{ui}/", 302)
+        found = await request.app.state.pool.fetch(
+            "SELECT host, verified_at FROM sites WHERE user_id = $1 ORDER BY host", user["id"]
+        )
+        return page(ui, "sites.html", user, path="sites", sites=found, proof=proof(user["id"]))
+
+    # --- Sign-in -------------------------------------------------------------------
+
+    @app.get("/login")
+    async def login(request: Request, ui: str = "en") -> Response:
+        if not settings.github_id:
+            raise Problem("Sign-in is not set up on this server.", 503)
+        state = secrets.token_urlsafe(24)
+        request.session["sign_in"] = [state, ui if ui in view.UI else "en"]
+        return RedirectResponse(sign_in_url(settings, state), 302)
+
+    @app.get("/auth/callback")
+    async def callback(request: Request, code: str = "", state: str = "") -> Response:
+        expected, ui = request.session.pop("sign_in", ["", "en"])
+        # Without this check, someone could sign a visitor in to the wrong account.
+        if not expected or not hmac.compare_digest(expected.encode(), state.encode()):
+            raise Problem("This sign-in has expired. Please try again.")
+        try:
+            user, name = await account(settings, code)
+        except SignInError as error:
+            raise Problem(str(error), 502) from error
+        await request.app.state.pool.execute(
+            """INSERT INTO users (id, login) VALUES ($1, $2)
+               ON CONFLICT (id) DO UPDATE SET login = excluded.login""",
+            user, name,
+        )  # fmt: skip
+        request.session.clear()
+        request.session["user"] = user
+        return RedirectResponse(f"/{ui}/", 302)
+
+    @app.post("/api/sign-out")
+    async def sign_out(request: Request) -> dict[str, str]:
+        request.session.clear()
+        return {"go": "/"}
+
+    # --- Checks --------------------------------------------------------------------
+
+    @app.post("/api/models")
+    async def models(request: Request, user: Member) -> dict[str, Any]:
+        """The models this key can use today, straight from the AI company."""
+        model_lists.check(user["id"])
+        choice = ai_choice(await fields(request, AiFields))
+        try:
+            found = await asyncio.to_thread(lambda: choice.open(1).models())
+        except AiError as error:
+            raise Problem(str(error)) from None
+        suggested = ONLINE[choice.provider].suggested
+        return {"models": found, "suggested": [m for m in found if m in suggested]}
+
+    @app.post("/api/runs")
+    async def start(request: Request, user: Member) -> dict[str, str]:
+        pool, wanted = request.app.state.pool, await fields(request, NewRun)
+        host, port = site_of(wanted.url)
+        languages = list(dict.fromkeys(wanted.languages))
+        if not set(languages) <= set(LANGUAGES) - {"en"}:
+            raise Problem("Choose languages from the list.")
+        own = await confirmed(pool, user["id"], host)
+        most = limits.owner_languages if own else limits.languages
+        if len(languages) > most:
+            raise Problem(f"Choose at most {most} languages for this website.")
+        try:
+            await resolve(host, port, settings.allow_private)
+        except NotAllowed as error:
+            raise Problem(str(error)) from error
+        if await db.megabytes(pool) > limits.database_megabytes:
+            raise Problem("The storage is full at the moment. Please try again later.", 503)
+        choice = None
+        if wanted.ai:
+            choice = ai_choice(wanted.ai)
+            model_lists.check(user["id"])
+            try:
+                await asyncio.to_thread(lambda: try_out(choice.open(2)))
+            except AiError as error:
+                raise Problem(str(error)) from None
+        run_id = secrets.token_urlsafe(12)
+        async with pool.acquire() as connection, connection.transaction():
+            # One at a time, so that quick clicks cannot get around the limits.
+            await connection.execute("SELECT pg_advisory_xact_lock(7201)")
+            counts = await connection.fetchrow(
+                """SELECT count(*) FILTER (WHERE user_id = $1 AND label = '') AS mine,
+                          count(*) FILTER (WHERE host = $2 AND label = '') AS site,
+                          count(*) FILTER (WHERE status IN ('waiting', 'running')) AS open
+                   FROM runs WHERE created_at > now() - interval '1 day'""",
+                user["id"], host,
+            )  # fmt: skip
+            if counts["mine"] >= limits.runs_per_day:
+                raise Problem(f"You can start {limits.runs_per_day} checks a day.", 429)
+            if not own and counts["site"] >= limits.host_per_day:
+                raise Problem("This website was already checked often today.", 429)
+            if counts["open"] >= limits.waiting:
+                raise Problem("Many checks are waiting. Please try again later.", 503)
+            await connection.execute(
+                "INSERT INTO runs (id, user_id, url, host, settings) VALUES ($1, $2, $3, $4, $5)",
+                run_id, user["id"], wanted.url, host,
+                {
+                    "languages": languages, "source": "en",
+                    "pages": limits.owner_pages if own else limits.pages,
+                    "explore": own and wanted.explore,
+                    "ai": f"{choice.provider}:{choice.model}" if choice else "",
+                },
+            )  # fmt: skip
+            if choice:
+                request.app.state.worker.keys[run_id] = choice
+        request.app.state.worker.wake.set()
+        return {"id": run_id}
+
+    async def change(request: Request, user: Any, run_id: str, sql: str, *values: Any) -> None:
+        if not await request.app.state.pool.fetchval(
+            f"{sql} WHERE id = $1 AND user_id = $2 RETURNING 1", run_id, user["id"], *values
+        ):
+            raise HTTPException(404)
+
+    @app.post("/api/runs/{run_id}/share")
+    async def share(request: Request, run_id: str, user: Member) -> dict[str, str]:
+        wanted = await fields(request, Sharing)
+        await change(request, user, run_id, "UPDATE runs SET public = $3", wanted.public)
+        return {}
+
+    @app.post("/api/runs/{run_id}/delete")
+    async def delete(request: Request, run_id: str, user: Member) -> dict[str, str]:
+        await change(request, user, run_id, "DELETE FROM runs")
+        request.app.state.worker.keys.pop(run_id, None)
+        return {"go": "/en/runs"}
+
+    @app.post("/api/account/delete")
+    async def delete_account(request: Request, user: Member) -> dict[str, str]:
+        await request.app.state.pool.execute("DELETE FROM users WHERE id = $1", user["id"])
+        request.session.clear()
+        return {"go": "/"}
+
+    @app.post("/api/sites")
+    async def confirm_site(request: Request, user: Member) -> dict[str, str]:
+        confirmations.check(user["id"])
+        host = (await fields(request, Host)).host.strip().lower()
+        if not re.fullmatch(r"[a-z0-9.-]+(:\d+)?", host):
+            raise Problem("Write only the name, such as example.in")
+        scheme = "http" if host in settings.allow_private else "https"
+        text = b""
+        async with GuardProxy(1, settings.allow_private) as proxy:
+            try:
+                async with (
+                    httpx2.AsyncClient(proxy=proxy.url, timeout=20, trust_env=False) as client,
+                    # No redirects: the file has to be on this very site.
+                    client.stream(
+                        "GET", f"{scheme}://{host}/.well-known/bharatready.txt"
+                    ) as answer,
+                ):
+                    if answer.status_code == 200:
+                        async for part in answer.aiter_bytes():
+                            text += part
+                            if len(text) > 1000:
+                                break
+            except (httpx2.HTTPError, httpx2.InvalidURL) as error:
+                raise Problem(f"{host} could not be opened.") from error
+        if text.decode("utf-8", "replace").strip() != proof(user["id"]):
+            raise Problem("The file was not found there, or it has another text in it.")
+        await request.app.state.pool.execute(
+            """INSERT INTO sites (user_id, host) VALUES ($1, $2)
+               ON CONFLICT (user_id, host) DO UPDATE SET verified_at = now()""",
+            user["id"], host.split(":")[0],
+        )  # fmt: skip
+        return {}
+
+    # --- Reports from the GitHub Action ----------------------------------------------
+
+    @app.post("/api/reports")
+    async def upload(request: Request) -> dict[str, str]:
+        pool = request.app.state.pool
+        token = request.headers.get("authorization", "").removeprefix("Bearer ").strip()
+        try:
+            sender = await tokens.check(token)
+        except SignInError as error:
+            raise Problem(str(error), 401) from error
+        if not await pool.fetchval("SELECT 1 FROM users WHERE id = $1", sender.owner):
+            raise Problem("The owner of this repository has not signed in here yet.", 403)
+        today = await pool.fetchval(
+            """SELECT count(*) FROM runs WHERE user_id = $1 AND label <> ''
+               AND created_at > now() - interval '1 day'""",
+            sender.owner,
+        )
+        if today >= limits.uploads_per_day:
+            raise Problem("Too many reports today.", 429)
+        if await db.megabytes(pool) > limits.database_megabytes:
+            raise Problem("The storage is full at the moment.", 503)
+        try:
+            report = Report.model_validate(json.loads(await body(request, REPORT_LIMIT)))
+        except ValueError:
+            raise Problem("This is not a BharatReady report.", 422) from None
+        for issue in report.issues:
+            # The pictures stay with the Action's own report.
+            issue.screenshot = None
+            if issue.fix:
+                issue.fix.screenshot = None
+        run_id = secrets.token_urlsafe(12)
+        await pool.execute(
+            """INSERT INTO runs (id, user_id, url, host, label, link, status, worker)
+               VALUES ($1, $2, $3, $4, $5, $6, 'running', 'upload')""",
+            run_id, sender.owner, report.url[:500], (urlsplit(report.url).hostname or "")[:253],
+            sender.label, sender.link,
+        )  # fmt: skip
+        await finish(pool, run_id, report, "upload")
+        return {"url": f"{settings.base_url}/en/runs/{run_id}"}
+
+    return app

@@ -16,7 +16,7 @@ from urllib.parse import quote, urlsplit
 
 from bharatready.languages import get_language
 from bharatready.models import Issue, Report
-from bharatready.report import KIND_NAMES, SEVERITY_NAMES
+from bharatready.report import KIND_NAMES, SEVERITY_NAMES, VERDICTS
 
 MAX_LISTED = 10
 NAME = re.compile(r"[A-Za-z0-9._-]{1,60}")
@@ -68,6 +68,12 @@ def _entry(issue: Issue) -> str:
         repair = f"  Tested repair: {code(issue.fix.css, 300)}\n"
     if issue.source:
         repair += f"  In {code(issue.source)}\n"
+    if issue.opinion:
+        repair += (
+            f"  AI opinion, {VERDICTS[issue.opinion.verdict]}: {plain(issue.opinion.reason)}\n"
+        )
+    if suggestion := issue.wording or (issue.opinion and issue.opinion.suggestion):
+        repair += f"  AI suggestion, for a native speaker to check: {code(suggestion, 300)}\n"
     more = f" and {len(issue.pages) - 1} more" if len(issue.pages) > 1 else ""
     return (
         f"- **{SEVERITY_NAMES[issue.severity]}** · {KIND_NAMES[issue.kind]} · "
@@ -99,7 +105,7 @@ def render(report: Report, report_url: str | None = None) -> str:
         if len(new) > MAX_LISTED:
             lines += ["", f"…and {len(new) - MAX_LISTED} more in the full report."]
 
-    notes = []
+    notes = [plain(note) for note in report.notes]
     if not report.has_baseline:
         notes.append(
             "There is no earlier result from the main branch yet, so every problem counts as new."

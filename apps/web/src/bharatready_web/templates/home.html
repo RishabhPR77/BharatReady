@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>{{ t("tagline") }}</h1>
+<p class="lead">{{ t("intro") }}</p>
+<p class="actions">
+  {% if not user and can_sign_in %}<a class="button" href="/login?ui={{ ui }}">{{ t("sign_in") }}</a>{% endif %}
+  <a class="button {{ '' if not user and not can_sign_in else 'quiet' }}" href="/{{ ui }}/demo">{{ t("see_example") }}</a>
+</p>
+{% if user %}
+<section>
+<h2>{{ t("new_title") }}</h2>
+<form id="new-run" data-ui="{{ ui }}">
+  <label for="url">{{ t("address") }}</label>
+  <input id="url" name="url" type="url" required maxlength="500" autocomplete="url" aria-describedby="url-help">
+  <p id="url-help" class="soft" translate="no">{{ t("address_help") }}</p>
+  <fieldset>
+    <legend>{{ t("languages") }}</legend>
+    <div class="choices">
+    {% for code in languages %}<label translate="no"><input type="checkbox" name="languages" value="{{ code }}" {{ "checked" if code == "hi" }}> <span lang="{{ code }}">{{ native[code] }}</span></label>{% endfor %}
+    </div>
+  </fieldset>
+  <p class="soft">{{ t("source") }}</p>
+  <label class="check"><input type="checkbox" name="explore"> <span>{{ t("explore") }}</span></label>
+  <p class="soft">{{ t("limit_note", pages=limits.pages, langs=limits.languages, more=limits.owner_pages, more_langs=limits.owner_languages) }}</p>
+  <fieldset>
+    <legend>{{ t("ai_title") }}</legend>
+    <p>{{ t("ai_text") }}</p>
+    <label for="provider">{{ t("ai_provider") }}</label>
+    <select id="provider" name="provider">
+      <option value="">{{ t("ai_none") }}</option>
+      {% for p in providers.values() %}<option translate="no" value="{{ p.id }}" data-page="{{ p.key_page }}">{{ p.name }}</option>{% endfor %}
+    </select>
+    <div id="ai-key" hidden>
+      <label for="key">{{ t("ai_key") }}</label>
+      <input id="key" name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false">
+      <p class="soft">{{ t("data_key") }} {{ t("ai_limit", count=limits.ai_requests) }}
+        <a id="key-page" href="https://example.in/" target="_blank" rel="noopener noreferrer">{{ t("ai_get_key") }}</a></p>
+      <button type="button" class="quiet" id="load-models">{{ t("ai_load") }}</button>
+    </div>
+    <div id="ai-model" hidden data-recommended="{{ t('ai_recommended') }}">
+      <label for="model">{{ t("ai_model") }}</label>
+      <select id="model" name="model"></select>
+    </div>
+  </fieldset>
+  <p>{{ t("permission") }}</p>
+  <button>{{ t("start") }}</button>
+</form>
+</section>
+{% elif not can_sign_in %}<p class="soft">{{ t("sign_in_off") }}</p>
+{% endif %}
+<section>
+<h2>{{ t("why_title") }}</h2>
+<ul><li>{{ t("why_1") }}</li><li>{{ t("why_2") }}</li><li>{{ t("why_3") }}</li></ul>
+</section>
+<section>
+<h2>{{ t("data_title") }}</h2>
+<p>{{ t("data_text", days=limits.keep_days) }}</p>
+<p>{{ t("data_key") }}</p>
+{% if user %}<button class="danger" data-post="/api/account/delete" data-sure="{{ t('account_sure') }}">{{ t("account_delete") }}</button>{% endif %}
+</section>
+{% endblock %}

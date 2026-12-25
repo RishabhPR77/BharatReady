@@ -44,6 +44,15 @@ class Fix(BaseModel):
     screenshot: str | None = None
 
 
+class Opinion(BaseModel):
+    """What an AI model thinks of an unclear case. Advice only: it changes no result."""
+
+    verdict: Literal["correct", "wrong", "unsure"]
+    reason: str
+    model: str
+    suggestion: str | None = None
+
+
 class Issue(BaseModel):
     kind: Kind
     severity: Severity
@@ -61,6 +70,9 @@ class Issue(BaseModel):
     # What was clicked to get here, as labels in the source language.
     steps: list[str] = Field(default_factory=list)
     fix: Fix | None = None
+    opinion: Opinion | None = None
+    # A shorter translation that fits. Written by an AI model, so a person must approve it.
+    wording: str | None = None
     # Where it is in the site's files, such as "src/app.css:42".
     source: str | None = None
 
@@ -87,12 +99,15 @@ class Report(BaseModel):
     started_at: str
     seconds: float
     pages_checked: int
+    # Different texts checked in each language, which the score is based on.
+    texts: dict[str, int] = Field(default_factory=dict)
     unit: Literal["page view", "string"] = "page view"
     issues: list[Issue]
     errors: list[PageError] = Field(default_factory=list)
     # Clicks that could not be repeated in a language.
     skipped: list[PageError] = Field(default_factory=list)
     blocked_requests: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
     has_baseline: bool = False
     fixed: int = 0
 
@@ -103,3 +118,19 @@ class Report(BaseModel):
     def new_issues(self) -> list[Issue]:
         """Translation issues that were not there before. Without a baseline, all of them."""
         return [i for i in self.translation_issues() if i.is_new]
+
+    def scores(self) -> dict[str, int]:
+        """Out of 100 texts, how many have no confirmed problem, for each language.
+
+        Rounded down, so a language with a problem never shows 100. Unclear cases do not count.
+        """
+        found = {}
+        for lang in self.languages:
+            bad = {
+                (i.selector, i.text)
+                for i in self.translation_issues()
+                if i.lang == lang and i.severity != "needs_review"
+            }
+            if total := self.texts.get(lang):
+                found[lang] = max(0, 100 * (total - len(bad)) // total)
+        return found

@@ -1,0 +1,19 @@
+{% macro trend_charts(trends, t, native) %}
+{% if trends %}
+<div class="trends">
+{% for c in trends %}
+<figure>
+  <figcaption lang="{{ c.lang }}" translate="no">{{ native[c.lang] }}</figcaption>
+  <svg viewBox="0 0 280 100" role="img" aria-label="{{ t('trend_label', lang=native[c.lang], first=c.points[0].score, last=c.points[-1].score) }}">
+    <line class="grid" x1="34" x2="250" y1="16" y2="16"/><line class="axis" x1="34" x2="250" y1="84" y2="84"/>
+    <text x="28" y="20" text-anchor="end">100</text><text x="28" y="88" text-anchor="end">{{ c.low }}</text>
+    <polyline points="{{ c.line }}"/>
+    {% for p in c.points %}<g><title>{{ p.when|india }}: {{ p.score }}</title><circle class="hit" cx="{{ '%.1f' % p.x }}" cy="{{ '%.1f' % p.y }}" r="14"/><circle class="dot" cx="{{ '%.1f' % p.x }}" cy="{{ '%.1f' % p.y }}" r="4"/></g>{% endfor %}
+    <text class="last" x="258" y="{{ '%.1f' % (c.points[-1].y + 4) }}">{{ c.points[-1].score }}</text>
+  </svg>
+</figure>
+{% endfor %}
+</div>
+{% endif %}
+{% endmacro %}
+{% macro scores(run, native) %}{% for code, score in run["scores"].items() %}<span class="nowrap" translate="no"><span lang="{{ code }}">{{ native[code] }}</span> {{ score }}</span>{{ ", " if not loop.last }}{% endfor %}{% endmacro %}

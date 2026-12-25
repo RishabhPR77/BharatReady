@@ -10,7 +10,7 @@ fi
 
 export DEBIAN_FRONTEND=noninteractive
 export UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/bharatready-venv"
-uv sync --quiet --project "$root" --locked --no-dev --package bharatready
+uv sync --quiet --project "$root" --locked --no-dev --package bharatready --extra ai
 
 if [[ "${1:-}" == browser ]]; then
   sudo=""

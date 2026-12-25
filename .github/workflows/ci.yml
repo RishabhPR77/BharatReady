@@ -26,13 +26,33 @@ jobs:
   # The same image developers use, so fonts and browser never differ.
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 3s --health-retries 20
     steps:
       - uses: actions/checkout@v7
       - run: docker build -f docker/Dockerfile -t bharatready:ci .
       - name: Unit and browser tests
-        run: docker run --rm --ipc=host bharatready:ci pytest -q -p no:cacheprovider
+        run: >
+          docker run --rm --ipc=host --network=host
+          -e TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres
+          bharatready:ci pytest -q -p no:cacheprovider
       - name: Smoke benchmark
         run: >
           docker run --rm --ipc=host bharatready:ci
           bharatready-bench --smoke --workers 4 --out /tmp/smoke
+
+  # The image that is deployed: does it build, start and answer?
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up --build --wait --wait-timeout 120
+      - run: curl -fsS http://localhost:8000/hi/demo | grep -q "compare"
+      - if: failure()
+        run: docker compose logs
