@@ -16,9 +16,24 @@ import asyncpg
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
-    id bigint PRIMARY KEY,           -- GitHub's number for the account
+    id bigint PRIMARY KEY,           -- GitHub's number, or a negative one for an email account
     login text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
+);
+-- Added later. In this order at the end, so that old databases look the same as new ones.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password text;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 0;  -- of the sign-ins
+CREATE UNIQUE INDEX IF NOT EXISTS users_by_email ON users (email);
+CREATE TABLE IF NOT EXISTS codes (
+    id text PRIMARY KEY,             -- known only to the browser that asked
+    kind text NOT NULL CHECK (kind IN ('register', 'reset', 'nothing')),
+    page text NOT NULL,              -- what the visitor asked for
+    email text NOT NULL,
+    password text,
+    code text NOT NULL,
+    tries int NOT NULL DEFAULT 0,
+    expires_at timestamptz NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sites (
     user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
@@ -124,11 +139,21 @@ async def clean_up(pool: asyncpg.Pool, keep_days: int) -> None:
     await pool.execute(
         f"UPDATE runs SET report = NULL WHERE report IS NOT NULL AND {old}", keep_days
     )
+    await pool.execute("DELETE FROM codes WHERE expires_at < now()")
     await pool.execute("DELETE FROM runs WHERE created_at < now() - interval '1 year'")
 
 
 async def megabytes(pool: asyncpg.Pool) -> int:
     return int(await pool.fetchval("SELECT pg_database_size(current_database()) / 1000000"))
+
+
+async def columns(connection: Any, table: str) -> list[str]:
+    rows = await connection.fetch(
+        """SELECT attname FROM pg_attribute
+           WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum""",
+        table,
+    )
+    return [row["attname"] for row in rows]
 
 
 async def backup(pool: asyncpg.Pool) -> bytes:
@@ -143,6 +168,7 @@ async def backup(pool: asyncpg.Pool) -> bytes:
                 data = io.BytesIO()
                 await connection.copy_from_table(table, output=data)
                 archive.writestr(table, data.getvalue())
+                archive.writestr(f"{table}.columns", json.dumps(await columns(connection, table)))
             archive.writestr("made_at", datetime.now().astimezone().isoformat())
     return out.getvalue()
 
@@ -156,7 +182,13 @@ async def restore(pool: asyncpg.Pool, data: bytes) -> dict[str, int]:
                 raise ValueError(f"The database already has {table}. Restore into an empty one.")
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             for table in TABLES:
-                await connection.copy_to_table(table, source=io.BytesIO(archive.read(table)))
+                # Backups from before email accounts do not name their columns.
+                names = ["id", "login", "created_at"] if table == "users" else None
+                if f"{table}.columns" in archive.namelist():
+                    names = json.loads(archive.read(f"{table}.columns"))
+                await connection.copy_to_table(
+                    table, source=io.BytesIO(archive.read(table)), columns=names
+                )
                 counts[table] = await connection.fetchval(f"SELECT count(*) FROM {table}")
     return counts
 

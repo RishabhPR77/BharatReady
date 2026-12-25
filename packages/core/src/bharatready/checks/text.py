@@ -67,7 +67,9 @@ DEFAULT_KEEP = frozenset(
 )
 
 _URLISH = re.compile(r"\S+@\S+|https?://\S+|www\.\S+|\b[\w-]+\.(?:com|in|org|net|io|dev|app)\b\S*")
-_CODEISH = re.compile(r"\b(?=[\w-]*\d)[\w-]+\b|(?<!\w)[#@]\w+")
+_CODEISH = re.compile(r"\b(?=[\w-]*\d)[\w-]+\b|(?<!\w)[#@]\w+|\b\w+=\w+")
+# Two letters are mostly units, such as km. These two are words that buttons use.
+_SHORT_WORDS = frozenset({"go", "no"})
 
 PLACEHOLDER = re.compile(
     r"""\{\{[^{}]*\}\}            # {{count}}
@@ -107,6 +109,9 @@ ISO_DATE = re.compile(r"(?<![\w-])\d{4}-\d{2}-\d{2}(?![\w-])")
 
 def _latin_words(text: str, keep: frozenset[str]) -> list[str]:
     text = _CODEISH.sub(" ", _URLISH.sub(" ", text))
+    # Names of several words, such as "Tata Motors". The longest first, so none is cut in two.
+    for name in sorted((k for k in keep if not LATIN_WORD.fullmatch(k)), key=len, reverse=True):
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", " ", text, flags=re.IGNORECASE)
     return [w for w in LATIN_WORD.findall(text) if len(w) > 1 and w.lower() not in keep]
 
 
@@ -128,7 +133,7 @@ def find_untranslated(
         return None
     if own == 0:
         words = _latin_words(cleaned, keep)
-        if words and sum(map(len, words)) >= 3:
+        if sum(map(len, words)) >= 3 or (words and words[0].lower() in _SHORT_WORDS):
             return True, f"This text is still in English on a {lang.name} page."
         return None
 

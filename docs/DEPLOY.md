@@ -7,6 +7,7 @@ One Docker image runs the pages, the API and the worker. It needs one Postgres d
 | Website and worker | [Render](https://render.com/docs/free) | 0.1 CPU, 512 MB memory, 750 hours a month |
 | Database | [Neon](https://neon.com/docs/introduction/plans) | 1 GB, 100 compute-hours a month |
 | Sign-in | GitHub | Free |
+| Emails with codes | [Brevo](https://www.brevo.com/pricing/) | 300 a day |
 
 **What free means here**
 
@@ -25,6 +26,7 @@ With a card for the identity check, Oracle's free server is much faster. See [Yo
    - Homepage URL: your address
    - Authorization callback URL: your address followed by `/auth/callback`
 5. Create a client secret there. In Render, open **Environment** and fill in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+6. **Accounts with an email address.** On [Brevo](https://www.brevo.com), confirm a sender address and create an API key. In Render, set `BREVO_API_KEY` to the key and `MAIL_FROM` to the sender address. If emails do not arrive, look for a line that starts with "Brevo refused an email" in Render's log.
 
 Do not add a payment method to Render or Neon. Without one, they pause the service at the limit instead of charging you.
 
@@ -35,7 +37,8 @@ Do not add a payment method to Render or Neon. Without one, they pause the servi
 | `DATABASE_URL` | Postgres connection string |
 | `BHARATREADY_SECRET` | At least 32 random characters, for sign-in cookies. Render makes one. Changing it signs everyone out and gives confirmed sites a new text |
 | `BHARATREADY_BASE_URL` | The public address. Not needed on Render |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in. Without them, only the example is shown |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in with GitHub |
+| `BREVO_API_KEY`, `MAIL_FROM` | Accounts with an email address. Without these and the GitHub values, only the example is shown |
 | `BHARATREADY_CONCURRENCY` | Pages open at once. Use 1 for each 512 MB of memory |
 | `BHARATREADY_ALLOW_PRIVATE` | `host:port` values on a private network that may be checked, for development only |
 
@@ -48,7 +51,7 @@ uv run bharatready-web backup backup.zip
 uv run bharatready-web restore backup.zip
 ```
 
-Restore needs an empty database and restores everything or nothing. A backup holds private reports, so do not put it in the repository.
+Restore needs an empty database and restores everything or nothing. A backup holds private reports, email addresses and password hashes, so do not put it in the repository.
 
 ## Your own server
 
@@ -66,6 +69,7 @@ Keep these values: the database only accepts the first password it was given.
 
 - **Private networks:** visitors choose which address the server opens. All browser traffic goes through a small proxy that looks up each name once, refuses anything that is not public, and connects to exactly that address. Redirects, images and WebSockets go through it too.
 - **AI keys:** a visitor's key stays in memory until their check ends. It is never written to the database, a report or a log. If the server restarts, the check finishes without AI and says so.
+- **Passwords** are stored as scrypt hashes. An account exists only after its owner typed the code from the email, in the same browser. A code works for 15 minutes and five tries. A new password ends all earlier sign-ins. Registering and "Forgot your password?" look the same whether or not an address has an account.
 - **Text from checked sites** is escaped, and the page's security policy blocks scripts and styles inside it.
 - **Reports are private** unless their owner shares them. Nothing asks for access to anyone's code.
 - **Limits:** 10 checks a day for each person, 5 a day for a site nobody has confirmed, and 100 MB for each check.

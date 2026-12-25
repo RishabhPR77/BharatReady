@@ -1,21 +1,22 @@
 {% extends "base.html" %}
 {% import "parts.html" as parts %}
 {% block title %}{{ t("runs_title") }}{% endblock %}
+{% block sign %}>{{ t("runs_title") }}{% endblock %}
+{% block beside %}{% if not sites %}<p class="lead">{{ t("runs_none") }}</p>{% endif %}<p><a class="button go" href="/{{ ui }}/#check">{{ t("new_title") }}</a></p>{% endblock %}
 {% block main %}
-<h1>{{ t("runs_title") }}</h1>
-{% if not sites %}<p>{{ t("runs_none") }}</p>{% endif %}
-<p><a class="button" href="/{{ ui }}/">{{ t("new_title") }}</a></p>
 {% for name, runs, trends in sites %}
 <section>
-  <h2 class="address" translate="no">{{ name }}</h2>
+  {% set last = runs|selectattr("status", "equalto", "done")|first %}
+  <div class="latest"><h2 class="address" translate="no">{{ name }}</h2>
+  {% if last is defined %}<ul translate="no">{% for code, score in last["scores"].items() %}<li><span lang="{{ code }}">{{ native[code] }}</span> <b>{{ score }}</b></li>{% endfor %}</ul>{% endif %}</div>
   {% if runs[0]["label"] %}<p class="soft">{{ t("from_action") }}</p>{% endif %}
   {{ parts.trend_charts(trends, t, native) }}
-  <div class="scroll"><table>
+  <div class="scroll"><table class="checks">
     <thead><tr><th>{{ t("col_when") }}</th><th>{{ t("col_status") }}</th><th>{{ t("col_scores") }}</th><th class="number">{{ t("col_problems") }}</th><th></th></tr></thead>
     <tbody>
     {% for r in runs %}
     <tr><td class="nowrap"><time datetime="{{ r['created_at'].isoformat() }}" translate="no">{{ r["created_at"]|india }}</time></td>
-      <td>{{ t("status_" ~ r["status"]) }}</td><td>{{ parts.scores(r, native) }}</td>
+      <td><span class="tag is-{{ r["status"] }}">{{ t("status_" ~ r["status"]) }}</span></td><td>{{ parts.scores(r, native) }}</td>
       <td class="number">{{ r["problems"] if r["status"] == "done" else "" }}</td>
       <td><a href="/{{ ui }}/runs/{{ r['id'] }}">{{ t("open_report") }}</a></td></tr>
     {% endfor %}

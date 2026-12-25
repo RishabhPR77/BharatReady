@@ -72,6 +72,18 @@ It takes about 0.2 seconds per text on a laptop without a graphics card, because
 - On the demo shop's correct texts, LaBSE raised 17 doubts in 98 (Hindi and Tamil), and back-translation 21 in 147 (with Bengali). Both are more than on the pairs.
 - The pairs were written by this project and **have not been reviewed by native speakers**. The rules and the pairs also share an author, which favours the rules.
 
+### The "not" rule on real translations
+
+The pairs above were written by this project, so they only hold the forms we thought of. This check uses translations that people made for GNOME, KDE and Ubuntu. Those files have many misplaced lines, so a pair only counts if LaBSE, which knows nothing of the rule, says that both sides mean the same.
+
+| Language | Correct sentences with "not" | Questioned before | Questioned now |
+|---|---|---|---|
+| Hindi | 180 | 4 | 2 |
+| Tamil | 119 | 44 | 2 |
+| Bengali | 167 | 55 | 0 |
+
+The new forms were found in the same public files, so other texts will do somewhat worse. Run it with `python -m bharatready_evals.rules`.
+
 ### Glossary search
 
 72 English phrases for 24 glossary terms, in other words ("basket" for cart) or misspelled.
@@ -85,6 +97,27 @@ It takes about 0.2 seconds per text on a laptop without a graphics card, because
 Merging was worse, so it was removed. These phrases were also used to choose between the three, so this is not a blind score. No reranking model was added: with small glossaries, the right entry is already in the first three 96% of the time.
 
 Run it with `uv run bharatready-meaning-bench --search`, and the meaning scores with `uv run bharatready-meaning-bench --split test --show`.
+
+## Real software
+
+`bharatready_evals.real` runs Django's admin, Sphinx and Material for MkDocs on this computer and checks them in three languages. A "not translated" report counts as right if the project's own files list that text for translation. The rest is printed for a person to judge. It also counts English texts that were on the page but not reported. The results and their limits are in the [case study](CASE_STUDY.md).
+
+## Shorter wording
+
+**Not trained or scored yet.** `--shorten` is meant for text that no style change can fit. The model starts from [IndicBART](https://huggingface.co/ai4bharat/IndicBARTSS) (MIT licence).
+
+- **Training examples:** clean GNOME, KDE and Ubuntu translations that mean the same as the English according to LaBSE. Each one is marked short, medium or long for its English, so the model learns to write at a chosen length. Where people translated the same text differently, the pair also shows how to shorten one. Real pairs like that are rare, about 1,100. Lines with addresses, code or translators' names are dropped. The texts come from [OPUS](https://opus.nlpl.eu) and are not kept in this repository.
+- **No leaks:** the English text alone decides whether an example is for training or for the test. Texts of the demo shop and of our other benchmarks are never trained on.
+- **Compared with:** the same model before training, and Gemma 4 E2B, a general model about ten times the size.
+- **What counts as good:** at least 15% shorter, passes the plain checks, and still means the same when IndicTrans2 translates it back to English. That judge also makes mistakes, so a native speaker should look at a sample.
+
+This makes everything, in several hours on a laptop with its charger plugged in. If it is interrupted, the same command goes on with the next unfinished step:
+
+```
+uv run --group train bharatready-shorten-night
+```
+
+The comparison with Gemma is skipped if Docker is not running. The results are in `training/night.txt`, and the model is in `training/model`, for use with `--fix --shorten training/model`.
 
 ## Run it
 

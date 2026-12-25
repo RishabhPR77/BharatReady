@@ -5,3 +5,6 @@
 bharatready-report
 evals/runs
 .env*
+training
+drafts
+.env

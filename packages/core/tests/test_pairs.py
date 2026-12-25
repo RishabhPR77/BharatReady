@@ -53,6 +53,45 @@ def test_negation() -> None:
     assert not compare_negation("Order No. 5", "ऑर्डर क्रमांक 5", HI)
 
 
+@pytest.mark.parametrize(
+    ("lang", "english", "translated"),
+    [
+        # Common ways to say "not", from the translations of GNOME and KDE.
+        ("ta", "Could not open the file", "கோப்பைத் திறக்க முடியவில்லை"),
+        ("ta", "You were not charged", "கட்டணம் வசூலிக்கப்படவில்லை"),
+        ("ta", "It is not your turn", "இது உங்கள் முறையல்ல!"),
+        ("bn", "The file was not found", "ফাইল পাওয়া যায়নি"),
+        ("bn", "This will not be saved", "এটি সংরক্ষণ করা হবেনা"),
+        ("bn", "Could not connect", "সংযোগ ব্যর্থ"),
+        ("hi", "Could not connect", "कनेक्ट करने में असमर्थ"),
+        ("hi", "Greyscale (without transparency)", "श्वेत श्याम (पारदर्शिता के बगैर)"),
+        ("hi", "Whether or not to play a sound", "क्या ध्वनि बजानी है"),
+        ("bn", "No border", "সীমারেখাবিহীন"),
+    ],
+)
+def test_other_ways_to_say_not(lang: str, english: str, translated: str) -> None:
+    assert compare_negation(english, translated, get_language(lang)) is None
+
+
+@pytest.mark.parametrize(
+    ("lang", "english", "translated"),
+    [
+        # Django tells Tamil readers that a superuser was not given all permissions.
+        (
+            "ta",
+            "Designates that this user has all permissions without explicitly assigning them.",
+            "இந்த பயனருக்கு எல்லா அங்கீகாரங்களும் வழங்கப்படவில்லை.",
+        ),
+        ("bn", "This company is not registered", "এই কোম্পানি নিবন্ধিত"),
+        ("bn", "Do not drink water", "পানি পান করুন"),
+        ("ta", "Not a good item", "நல்ல பொருள்"),
+        ("ta", "No change", "சில்லறை உண்டு"),
+    ],
+)
+def test_words_that_only_look_like_not(lang: str, english: str, translated: str) -> None:
+    assert compare_negation(english, translated, get_language(lang))
+
+
 def test_placeholders() -> None:
     assert not compare_placeholders("Hi {name}", "नमस्ते {name}")
     assert "missing" in (compare_placeholders("Hi {name}", "नमस्ते") or "")

@@ -17,8 +17,16 @@ meaning = [
 ]
 # For --ai, with the user's own key.
 ai = ["anthropic>=2.25,<3", "keyring>=25", "openai>=3.76,<4"]
+mcp = ["mcp>=2.4,<3"]
 # IndicTrans2's own code was written for this older transformers.
 back-translation = [
+    "bharatready[meaning]",
+    "sentencepiece>=0.2",
+    "torch>=2.4",
+    "transformers>=4.46,<4.47",
+]
+# The model that writes shorter translations.
+shorten = [
     "bharatready[meaning]",
     "sentencepiece>=0.2",
     "torch>=2.4",

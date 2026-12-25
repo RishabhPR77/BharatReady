@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
 import asyncpg
@@ -100,6 +100,42 @@ class GitHub(BaseHTTPRequestHandler):
         self.reply({"id": number, "login": f"user{number}"})
 
 
+class Brevo(BaseHTTPRequestHandler):
+    """Keeps the emails instead of sending them."""
+
+    mails: ClassVar[list[dict[str, Any]]] = []
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+    def do_POST(self) -> None:
+        mail = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        good = self.path == "/v3/smtp/email" and self.headers["api-key"] == "mail-key"
+        broken = "broken" in mail["to"][0]["email"]
+        if good and not broken:
+            self.mails.append(mail)
+        raw = b'{"messageId": "1"}' if good and not broken else b'{"code": "unauthorized"}'
+        self.send_response(201 if good and not broken else 401)
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+@pytest.fixture
+def brevo() -> Iterator[str]:
+    Brevo.mails.clear()
+    server = background(ThreadingHTTPServer(("127.0.0.1", 0), Brevo))
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def last_code(email: str) -> str:
+    mail = next(m for m in reversed(Brevo.mails) if m["to"][0]["email"] == email)
+    found = re.search(r"\b\d{6}\b", mail["textContent"])
+    assert found and found[0] in mail["subject"]
+    return found[0]
+
+
 @pytest.fixture(scope="module")
 def github() -> Iterator[str]:
     server = background(ThreadingHTTPServer(("127.0.0.1", 0), GitHub))
@@ -133,10 +169,11 @@ class Site:
 
 
 @pytest.fixture
-def settings(database: str, github: str, shop: ThreadingHTTPServer) -> Settings:
+def settings(database: str, github: str, brevo: str, shop: ThreadingHTTPServer) -> Settings:
     return Settings(
         database_url=database, base_url=BASE, github_id="app", github_secret="app-secret",
         github_url=github, github_api=github, github_tokens=github, concurrency=3,
+        brevo_key="mail-key", mail_from="hello@bharatready.example", brevo_url=brevo,
         allow_private=frozenset({f"127.0.0.1:{shop.server_port}"}),
     )  # fmt: skip
 
@@ -347,6 +384,140 @@ async def test_sign_in(site: Site) -> None:
     assert answer.status_code == 403
     assert (await signed.post("/api/account/delete")).status_code == 200
     assert (await signed.get("/en/runs")).status_code == 302
+
+
+PASSWORD = "नमस्ते tall mango 7"
+
+
+async def register(client: httpx2.AsyncClient, email: str, password: str = PASSWORD) -> Any:
+    return await client.post(
+        "/api/register", json={"ui": "en", "email": email, "password": password, "again": password}
+    )
+
+
+@needs_database
+async def test_an_account_with_an_email_address(site: Site) -> None:
+    client = await site.visitor()
+    assert (await client.get("/en/confirm")).headers["location"] == "/en/register"
+    assert (await register(client, " Asha@Example.in ")).json() == {"go": "/en/confirm"}
+    assert "asha@example.in" in (await client.get("/en/confirm")).text
+    # Not an account yet, and neither the password nor the code is stored.
+    assert await site.pool.fetchval("SELECT count(*) FROM users") == 0
+    code = last_code("asha@example.in")
+    stored = str(dict(await site.pool.fetchrow("SELECT * FROM codes")))
+    assert PASSWORD not in stored and code not in stored
+    # The code is worth nothing in another browser.
+    other = await site.visitor()
+    assert (await other.post("/api/confirm", json={"ui": "en", "code": code})).status_code == 400
+    answer = await client.post("/api/confirm", json={"ui": "hi", "code": f"{code[:3]} {code[3:]}"})
+    assert answer.json() == {"go": "/hi/"}
+    assert (await client.get("/en/runs")).status_code == 200
+    assert (await client.get("/en/sign-in")).headers["location"] == "/en/"
+    assert await site.pool.fetchval("SELECT id < 0 FROM users")
+    # Once only.
+    assert (await client.post("/api/confirm", json={"ui": "en", "code": code})).status_code == 400
+
+    # The second way in.
+    async def sign_in(email: str, password: str) -> httpx2.Response:
+        fresh = await site.visitor()
+        return await fresh.post(
+            "/api/sign-in", json={"ui": "en", "email": email, "password": password}
+        )
+
+    assert (await sign_in("ASHA@example.in", PASSWORD)).json() == {"go": "/en/"}
+    wrong = await sign_in("asha@example.in", "something else")
+    unknown = await sign_in("nobody@example.in", "something else")
+    assert wrong.status_code == unknown.status_code == 401 and wrong.json() == unknown.json()
+    for _ in range(8):
+        await sign_in("asha@example.in", "guess")
+    assert (await sign_in("asha@example.in", PASSWORD)).status_code == 429
+
+
+@needs_database
+async def test_registering_shows_nobody_who_has_an_account(site: Site) -> None:
+    first = await site.visitor()
+    await register(first, "ravi@example.in")
+    await first.post("/api/confirm", json={"ui": "en", "code": last_code("ravi@example.in")})
+    stranger = await site.visitor()
+    known = await register(stranger, "ravi@example.in", "stranger password")
+    assert known.json() == {"go": "/en/confirm"}
+    assert "already" in Brevo.mails[-1]["subject"]
+    answer = await stranger.post("/api/confirm", json={"ui": "en", "code": "123456"})
+    assert answer.json() == {"error": "This code is not right."}
+    # Asking for a new password looks the same for everyone, but only owners get an email.
+    sent = len(Brevo.mails)
+    answer = await stranger.post("/api/forgot", json={"ui": "en", "email": "nobody@example.in"})
+    assert answer.json() == {"go": "/en/reset"}
+    await asyncio.sleep(0.3)
+    assert len(Brevo.mails) == sent
+
+
+@needs_database
+async def test_codes_cannot_be_guessed(site: Site) -> None:
+    client = await site.visitor()
+    await register(client, "meera@example.in")
+    code = last_code("meera@example.in")
+    wrong = "000000" if code != "000000" else "111111"
+    for _ in range(5):
+        answer = await client.post("/api/confirm", json={"ui": "en", "code": wrong})
+        assert answer.json() == {"error": "This code is not right."}
+    assert (await client.post("/api/confirm", json={"ui": "en", "code": code})).status_code == 400
+    # A new one works, the old one does not come back, and too many emails are refused.
+    assert (await client.post("/api/code-again", json={"ui": "en"})).status_code == 200
+    await site.pool.execute("UPDATE codes SET expires_at = now() - interval '1 minute'")
+    late = last_code("meera@example.in")
+    assert (await client.post("/api/confirm", json={"ui": "en", "code": late})).status_code == 400
+    for _ in range(2):
+        assert (await register(client, "meera@example.in")).status_code == 200
+    assert (await register(client, "meera@example.in")).status_code == 429
+
+
+@needs_database
+async def test_a_new_password_ends_old_sign_ins(site: Site) -> None:
+    owner = await site.visitor()
+    await register(owner, "devi@example.in")
+    await owner.post("/api/confirm", json={"ui": "en", "code": last_code("devi@example.in")})
+    assert (await owner.get("/en/runs")).status_code == 200
+    client = await site.visitor()
+    await client.post("/api/forgot", json={"ui": "en", "email": "devi@example.in"})
+    await asyncio.sleep(0.5)
+    fields = {"ui": "en", "code": last_code("devi@example.in"), "password": "a brand new one"}
+    answer = await client.post("/api/reset", json=fields | {"again": "a brand new on"})
+    assert answer.json() == {"error": "The two passwords are not the same."}
+    assert (
+        await client.post("/api/reset", json=fields | {"again": fields["password"]})
+    ).json() == {"go": "/en/"}
+    assert (await client.get("/en/runs")).status_code == 200
+    assert (await owner.get("/en/runs")).status_code == 302
+    fresh = await site.visitor()
+    old = {"ui": "en", "email": "devi@example.in", "password": PASSWORD}
+    assert (await fresh.post("/api/sign-in", json=old)).status_code == 401
+
+
+@needs_database
+async def test_registering_with_mistakes(site: Site) -> None:
+    client = await site.visitor()
+    for email in ("asha", "a@b", "a@b.in\nBcc: x@y.in", "<b>@example.in"):
+        assert (await register(client, email)).json() == {
+            "error": "Please check the email address."
+        }
+    assert "10 to 128" in (await register(client, "a@example.in", "short")).json()["error"]
+    assert "guess" in (await register(client, "a@example.in", "a" * 12)).json()["error"]
+    answer = await register(client, "broken@example.in")
+    assert answer.status_code == 502 and "could not be sent" in answer.json()["error"]
+    foreign = await client.post("/api/sign-in", json={}, headers={"origin": "https://evil.in"})
+    assert foreign.status_code == 403
+
+
+@needs_database
+async def test_without_email_only_github_is_offered(settings: Settings) -> None:
+    app = create_app(replace(settings, brevo_key=""))
+    async with app.router.lifespan_context(app):
+        client = await Site(app).visitor()
+        page = (await client.get("/en/sign-in")).text
+        assert "Sign in with GitHub" in page and "Password" not in page
+        assert (await client.get("/en/register")).status_code == 302
+        assert (await register(client, "a@example.in")).status_code == 404
 
 
 @needs_database
@@ -744,16 +915,25 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         page.on("pageerror", lambda e: problems.append(str(e)))
 
         await page.goto(f"{running}/en/")
-        await page.get_by_role("link", name="Sign in with GitHub").first.click()
+        await page.get_by_role("link", name="Check my website").click()
+        await page.get_by_role("link", name="Create an account").click()
+        await page.get_by_label("Email address").fill("asha@example.in")
+        await page.get_by_label("Password", exact=True).fill(PASSWORD)
+        await page.get_by_label("Type the password again").fill(PASSWORD)
+        await page.get_by_role("button", name="Create an account").click()
+        await page.wait_for_url("**/en/confirm")
+        await page.get_by_label("Code from the email").fill(last_code("asha@example.in"))
+        await page.get_by_role("button", name="Confirm my email").click()
         await page.get_by_label("Website address").fill(address(shop) + "cart")
-        await page.get_by_label("AI company").select_option("gemini")
+        await page.get_by_role("radio", name="Gemini").check()
         await page.get_by_label("Your key").fill(KEY)
         await page.get_by_role("button", name="Show models").click()
-        models = page.get_by_label("Model", exact=True)
+        models = page.get_by_role("radiogroup", name="Model")
         await models.wait_for()
-        assert await models.locator("option").all_inner_texts() == [
+        assert await models.locator("label").all_inner_texts() == [
             "gemini-helium (recommended)", "gemini-3.8-flash",
         ]  # fmt: skip
+        assert await models.get_by_role("radio").first.is_checked()
         await page.get_by_role("button", name="Start the check").click()
         await page.wait_for_url("**/runs/*")
         await page.get_by_role("heading", name="Problems by language").wait_for(timeout=60_000)

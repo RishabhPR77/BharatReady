@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sys
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
@@ -67,6 +67,7 @@ async def open_context(
     blocked: list[str] | None = None,
     session: Path | None = None,
     clicking: bool = False,
+    may_open: Callable[[str], bool] | None = None,
 ) -> AsyncIterator[BrowserContext]:
     """A clean profile for one language that cannot change data on the site.
 
@@ -89,6 +90,10 @@ async def open_context(
 
     async def guard(route: Route) -> None:
         request = route.request
+        # Redirects do not pass here, so the runner also looks at where a page ended up.
+        if may_open and request.resource_type == "document" and not may_open(request.url):
+            await route.abort("blockedbyclient")
+            return
         safe = request.method in SAFE_METHODS and not (
             clicking and request.resource_type in _PROGRAM_REQUESTS and unsafe_url(request.url)
         )

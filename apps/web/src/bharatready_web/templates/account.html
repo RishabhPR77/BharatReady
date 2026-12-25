@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons_ %}
+{% set titles = {"sign-in": "enter", "register": "register", "forgot": "forgot", "confirm": "confirm_title", "reset": "reset_title"} %}
+{% macro new_password() %}
+    <label for="password">{{ t("new_password" if path == "reset" else "password") }}</label>
+    <input id="password" name="password" type="password" required minlength="{{ shortest }}" maxlength="{{ longest }}" autocomplete="new-password" aria-describedby="password-help">
+    <p id="password-help" class="soft">{{ t("password_help", shortest=shortest) }}</p>
+    <label for="again">{{ t("password_again") }}</label>
+    <input id="again" name="again" type="password" required maxlength="{{ longest }}" autocomplete="new-password">
+{% endmacro %}
+{% block title %}{{ t(titles[path]) }}{% endblock %}
+{% block sign %}>{{ t(titles[path]) }}{% endblock %}
+{% block beside %}<p class="lead">{% if path in ("confirm", "reset") %}{{ t("code_sent", minutes=minutes) }} <strong class="address" translate="no">{{ email }}</strong>{% elif path == "forgot" %}{{ t("forgot_text") }}{% else %}{{ t("account_why") }}{% endif %}</p>{% endblock %}
+{% block main %}
+<div class="desk">
+  <section>
+  {% if path == "sign-in" and with_github %}
+    <a class="button github" href="/login?ui={{ ui }}">{{ t("sign_in") }}</a>
+    {% if with_email %}<p class="or"><span>{{ t("or") }}</span></p>{% endif %}
+  {% endif %}
+  {% if with_email %}
+  <form data-api="/api/{{ path }}" data-ui="{{ ui }}">
+  {% if path in ("sign-in", "register", "forgot") %}
+    <label for="email">{{ t("email") }}</label>
+    <input id="email" name="email" type="email" required maxlength="254" autocomplete="email">
+  {% endif %}
+  {% if path in ("confirm", "reset") %}
+    <label for="code">{{ t("code") }}</label>
+    <input id="code" name="code" class="code" required inputmode="numeric" maxlength="7" autocomplete="one-time-code">
+  {% endif %}
+  {% if path == "sign-in" %}
+    <label for="password">{{ t("password") }}</label>
+    <input id="password" name="password" type="password" required maxlength="{{ longest }}" autocomplete="current-password">
+  {% elif path in ("register", "reset") %}{{ new_password() }}{% endif %}
+    <button class="go">{{ t({"sign-in": "enter", "register": "register", "forgot": "send_code", "confirm": "confirm_button", "reset": "reset_button"}[path]) }}</button>
+  </form>
+  {% if path == "sign-in" %}<p><a href="/{{ ui }}/forgot">{{ t("forgot") }}</a></p>{% endif %}
+  {% if path in ("confirm", "reset") %}<p>{{ t("no_code") }}</p><p><button type="button" class="quiet" data-post="/api/code-again" data-body='{"ui": "{{ ui }}"}'>{{ t("code_again") }}</button></p>{% endif %}
+  {% endif %}
+  </section>
+  <section class="board">
+  {% if path == "sign-in" and with_email %}<h2>{{ t("new_here") }}</h2><p>{{ t("new_here_text") }}</p><p><a class="button" href="/{{ ui }}/register">{{ t("register") }}</a></p>
+  {% elif path == "register" %}<h2>{{ t("have_account") }}</h2><p><a class="button" href="/{{ ui }}/sign-in">{{ t("enter") }}</a></p>{% endif %}
+  <ul class="reasons">
+    <li>{{ icons_.icon("site") }}<span>{{ t("reason_1") }}</span></li>
+    <li>{{ icons_.icon("report") }}<span>{{ t("reason_2") }}</span></li>
+    <li>{{ icons_.icon("lock") }}<span>{{ t("reason_3") }}</span></li>
+  </ul>
+  </section>
+</div>
+{% endblock %}

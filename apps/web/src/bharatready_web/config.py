@@ -38,11 +38,19 @@ class Settings:
     github_url: str = "https://github.com"
     github_api: str = "https://api.github.com"
     github_tokens: str = "https://token.actions.githubusercontent.com"
+    # Accounts with an email address. Both are needed.
+    brevo_key: str = field(default="", repr=False)
+    mail_from: str = ""
+    brevo_url: str = "https://api.brevo.com"
     # Page views open at once. One fits in 512 MB of memory.
     concurrency: int = 1
     # "host:port" values that may be checked although they are private. For development.
     allow_private: frozenset[str] = frozenset()
     limits: Limits = Limits()
+
+    @property
+    def can_mail(self) -> bool:
+        return bool(self.brevo_key and self.mail_from)
 
     @property
     def https(self) -> bool:
@@ -64,6 +72,8 @@ def from_environment() -> Settings:
         secret=secret or secrets.token_urlsafe(32),
         github_id=env("GITHUB_CLIENT_ID", ""),
         github_secret=env("GITHUB_CLIENT_SECRET", ""),
+        brevo_key=env("BREVO_API_KEY", "").strip(),
+        mail_from=env("MAIL_FROM", "").strip(),
         concurrency=int(env("BHARATREADY_CONCURRENCY", "1")),
         allow_private=frozenset(filter(None, env("BHARATREADY_ALLOW_PRIVATE", "").split(","))),
     )

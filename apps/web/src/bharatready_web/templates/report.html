@@ -2,21 +2,23 @@
 {% import "parts.html" as parts %}
 {% set icons = {"breaks": "✕", "warning": "!", "needs_review": "?"} %}
 {% block title %}{{ t("demo_title") if demo else report.url }}{% endblock %}
+{% block sign %}{% if demo %}>{{ t("demo_title") }}{% else %} class="address" translate="no">{{ run["label"] or report.url }}{% endif %}{% endblock %}
+{% block beside %}{% if demo %}<p class="lead">{{ t("demo_note") }}</p>{% elif run["link"] %}<p><a href="{{ run['link'] }}" rel="noopener noreferrer">{{ t("from_action") }}</a></p>{% endif %}{% endblock %}
 {% block main %}
-{% if demo %}<h1>{{ t("demo_title") }}</h1><p class="lead">{{ t("demo_note") }}</p>
-{% else %}<h1 class="address" translate="no">{{ run["label"] or report.url }}</h1>
-{% if run["link"] %}<p><a href="{{ run['link'] }}" rel="noopener noreferrer">{{ t("from_action") }}</a></p>{% endif %}
-{% endif %}
-<div class="scores">
+<div class="overview">
+<section class="board">
+<ul>
 {% for lang in report.languages %}
-  <div class="tile {{ states[lang] }}">
+  {% set serious = report.issues|selectattr("lang", "equalto", lang)|selectattr("severity", "equalto", "breaks")|list|length %}
+  <li class="{{ states[lang] }}">
     <h2 lang="{{ lang }}" translate="no">{{ native[lang] }}</h2>
-    {% if lang in scores %}<p><span class="figure">{{ scores[lang] }}</span> <span class="soft">{{ t("score") }}</span></p>{% endif %}
-    <p class="state">{{ t("state_" ~ states[lang]) }}</p>
-  </div>
+    <p class="figure">{% if lang in scores %}<span translate="no">{{ scores[lang] }}</span><small translate="no">/100</small>{% endif %}</p>
+    <p><span class="state">{{ t("state_" ~ states[lang]) }}</span>{% if serious %}<span>{{ t("serious_count", count=serious) }}</span>{% endif %}</p>
+  </li>
 {% endfor %}
-</div>
+</ul>
 <p class="soft">{{ t("score_help") }}{% if report.fixed %} {{ t("fixed", count=report.fixed) }}{% endif %}</p>
+</section>
 
 <section>
 <h2>{{ t("grid_title") }}</h2>
@@ -29,31 +31,32 @@
 </table></div>
 {% else %}<p>{{ t("no_problems") }}</p>{% endif %}
 </section>
-
-{% if trends %}<section><h2>{{ t("trend_title") }}</h2>{{ parts.trend_charts(trends, t, native) }}
-<div class="scroll"><table><thead><tr><th>{{ t("col_when") }}</th><th>{{ t("col_scores") }}</th><th class="number">{{ t("col_problems") }}</th></tr></thead>
-<tbody>{% for r in runs %}<tr><td translate="no">{{ r["created_at"]|india }}</td><td>{{ parts.scores(r, native) }}</td><td class="number">{{ r["problems"] }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
-
-{% if report.notes %}<section><h2>{{ t("notes_title") }}</h2><ul lang="en" translate="no">{% for n in report.notes %}<li>{{ n }}</li>{% endfor %}</ul></section>{% endif %}
-{% if report.errors %}<section><h2>{{ t("errors_title") }}</h2><ul class="address" translate="no">{% for e in report.errors %}<li>{{ e.page }}<br><span class="soft" lang="en">{{ e.error }}</span></li>{% endfor %}</ul></section>{% endif %}
+</div>
 
 {% if grid %}
 <h2>{{ t("issues_title") }}</h2>
 {% for lang, issues in groups if issues %}
-<section>
-  <h3 lang="{{ lang }}" translate="no">{{ native[lang] }}</h3>
+<div class="stop">
+  <h3 class="name" lang="{{ lang }}" translate="no">{{ native[lang] }}</h3>
   {% for kind, found in issues|groupby("kind") %}
   <div id="{{ lang }}-{{ kind }}" class="kind">
-  <h4>{{ t("kind_" ~ kind) }}</h4><p class="soft" translate="no">{{ t("about_" ~ kind) }}</p>
   {% for i in found %}
-  <article>
+  <article class="ticket {{ i.severity }}-edge">
+    <div class="words">
     <p><span class="tag {{ i.severity }}"><span aria-hidden="true" translate="no">{{ icons[i.severity] }}</span> <span>{{ t("severity_" ~ i.severity) }}</span></span>{% if report.has_baseline and i.is_new %} <span class="tag">{{ t("new") }}</span>{% endif %}</p>
+    <h4>{{ t("kind_" ~ kind) }}</h4><p translate="no">{{ t("about_" ~ kind) }}</p>
+    <p class="quote" lang="{{ i.lang }}" translate="no">{{ i.text }}</p>
     <dl>
-      <dt>{{ t("text") }}</dt><dd lang="{{ i.lang }}" translate="no">{{ i.text }}</dd>
       {% if i.english %}<dt>{{ t("english") }}</dt><dd lang="en" translate="no">{{ i.english }}</dd>{% endif %}
       <dt>{{ t("where") }}</dt><dd class="address" translate="no">{{ i.page }}</dd>
     </dl>
-    <p lang="en" translate="no">{{ i.detail }}</p>
+    <p class="soft" lang="en" translate="no">{{ i.detail }}</p>
+    {% if i.opinion %}<p><strong>{{ t("ai_says") }}</strong> <span>{{ t("verdict_" ~ i.opinion.verdict) }}</span></p><p lang="en" translate="no">{{ i.opinion.reason }} ({{ i.opinion.model }})</p>{% endif %}
+    {% set better = i.wording or (i.opinion and i.opinion.suggestion) %}
+    {% if better %}<p>{{ t("suggestion") }}</p><p lang="{{ i.lang }}" translate="no">{{ better }}</p>{% endif %}
+    </div>
+    {% if i.screenshot or (i.fix and i.fix.verified) %}
+    <div class="look">
     {% if i.fix and i.fix.verified %}
       {% if i.screenshot and i.fix.screenshot %}
       <figure class="compare">
@@ -61,18 +64,24 @@
         <div class="pictures"><img src="{{ images }}/{{ i.fix.screenshot.split('/')[-1] }}" alt="{{ t('after') }}" loading="lazy"><div class="old"><img src="{{ images }}/{{ i.screenshot.split('/')[-1] }}" alt="{{ t('before') }}" loading="lazy"></div></div>
         <input type="range" min="0" max="100" value="50" aria-label="{{ t('slider') }}">
       </figure>{% endif %}
-      <p>{{ t("repair") }}</p><pre translate="no">{{ i.fix.css }}</pre>
+      <p class="repair">{{ t("repair") }}</p>
+      <div class="fix"><pre translate="no">{{ i.fix.css }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("copy") }}</button></div>
     {% elif i.screenshot %}<img class="shot" src="{{ images }}/{{ i.screenshot.split('/')[-1] }}" alt="{{ t('before') }}" loading="lazy">{% endif %}
-    {% if i.opinion %}<p><strong>{{ t("ai_says") }}</strong> <span>{{ t("verdict_" ~ i.opinion.verdict) }}</span></p><p lang="en" translate="no">{{ i.opinion.reason }} ({{ i.opinion.model }})</p>{% endif %}
-    {% set better = i.wording or (i.opinion and i.opinion.suggestion) %}
-    {% if better %}<p>{{ t("suggestion") }}</p><p lang="{{ i.lang }}" translate="no">{{ better }}</p>{% endif %}
+    </div>{% endif %}
   </article>
   {% endfor %}
   </div>
   {% endfor %}
-</section>
+</div>
 {% endfor %}
 {% endif %}
+{% if trends %}<section><h2>{{ t("trend_title") }}</h2>{{ parts.trend_charts(trends, t, native) }}
+<div class="scroll"><table><thead><tr><th>{{ t("col_when") }}</th><th>{{ t("col_scores") }}</th><th class="number">{{ t("col_problems") }}</th></tr></thead>
+<tbody>{% for r in runs %}<tr><td translate="no">{{ r["created_at"]|india }}</td><td>{{ parts.scores(r, native) }}</td><td class="number">{{ r["problems"] }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+
+{% if report.notes %}<section><h2>{{ t("notes_title") }}</h2><ul lang="en" translate="no">{% for n in report.notes %}<li>{{ n }}</li>{% endfor %}</ul></section>{% endif %}
+{% if report.errors %}<section><h2>{{ t("errors_title") }}</h2><ul class="address" translate="no">{% for e in report.errors %}<li>{{ e.page }}<br><span class="soft" lang="en">{{ e.error }}</span></li>{% endfor %}</ul></section>{% endif %}
+
 {% if owner %}
 <section class="actions">
   <button class="quiet" data-post="/api/runs/{{ run['id'] }}/share" data-body='{"public": {{ "false" if run["public"] else "true" }}}'>{{ t("unshare" if run["public"] else "share") }}</button>

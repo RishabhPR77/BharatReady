@@ -9,7 +9,7 @@ import secrets
 import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from bharatready_web import db, view
+from bharatready_web import accounts, db, view
 from bharatready_web.config import Settings
 from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
 from bharatready_web.guard import GuardProxy, NotAllowed, resolve
@@ -40,7 +40,7 @@ HEADERS = {
     # Nothing from other sites, and no scripts or styles inside the page itself, so text
     # from a checked website cannot run here even if escaping failed somewhere.
     "Content-Security-Policy": (
-        "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; "
+        "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; "
         "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -79,6 +79,35 @@ class Host(BaseModel):
     host: str = Field(max_length=253)
 
 
+class SignIn(BaseModel):
+    ui: str = Field(max_length=5)
+    email: str = Field(max_length=300)
+    password: str = Field(max_length=1000, repr=False)
+
+
+class Register(SignIn):
+    again: str = Field(max_length=1000, repr=False)
+
+
+class Forgot(BaseModel):
+    ui: str = Field(max_length=5)
+    email: str = Field(max_length=300)
+
+
+class Code(BaseModel):
+    ui: str = Field(max_length=5)
+    code: str = Field(max_length=20, repr=False)
+
+
+class Reset(Code):
+    password: str = Field(max_length=1000, repr=False)
+    again: str = Field(max_length=1000, repr=False)
+
+
+class Again(BaseModel):
+    ui: str = Field(max_length=5)
+
+
 class Sharing(BaseModel):
     public: bool
 
@@ -88,10 +117,14 @@ class Often:
 
     def __init__(self, times: int, seconds: float) -> None:
         self.times, self.seconds = times, seconds
-        self.seen: dict[int, deque[float]] = defaultdict(deque)
+        self.seen: dict[object, deque[float]] = defaultdict(deque)
 
-    def check(self, user: int) -> None:
-        now, seen = time.monotonic(), self.seen[user]
+    def check(self, user: object) -> None:
+        now = time.monotonic()
+        if len(self.seen) > 5000:  # Forget people who have not been here for a while.
+            for old in [k for k, v in self.seen.items() if not v or v[-1] < now - self.seconds]:
+                del self.seen[old]
+        seen = self.seen[user]
         while seen and seen[0] < now - self.seconds:
             seen.popleft()
         if len(seen) >= self.times:
@@ -129,6 +162,9 @@ def create_app(settings: Settings) -> FastAPI:
     pages.filters["india"] = view.india
     tokens = ActionTokens(settings)
     model_lists, confirmations = Often(20, 600), Often(10, 600)
+    guesses, all_guesses = Often(10, 900), Often(60, 60)
+    # Brevo's free plan sends 300 emails a day.
+    mails, mails_from, all_mails = Often(4, 3600), Often(10, 3600), Often(250, 86400)
     demo_runs, demo_report = view.demo()
     demo_images = Path(str(files("bharatready_web").joinpath("demo/images")))
 
@@ -179,7 +215,11 @@ def create_app(settings: Settings) -> FastAPI:
         """The signed-in user, or None."""
         if not (user := request.session.get("user")):
             return None
-        return await request.app.state.pool.fetchrow("SELECT * FROM users WHERE id = $1", user)
+        # A new password ends all earlier sign-ins.
+        return await request.app.state.pool.fetchrow(
+            "SELECT * FROM users WHERE id = $1 AND version = $2",
+            user, request.session.get("version", 0),
+        )  # fmt: skip
 
     async def member(user: Annotated[Any, Depends(visitor)]) -> Any:
         if not user:
@@ -208,7 +248,9 @@ def create_app(settings: Settings) -> FastAPI:
     def page(ui: str, name: str, user: Any, status: int = 200, **values: Any) -> HTMLResponse:
         html = pages.get_template(name).render(
             t=view.translator(ui), ui=ui, user=user, native=view.NATIVE, limits=limits,
-            other="en" if ui == "hi" else "hi", can_sign_in=bool(settings.github_id),
+            other="en" if ui == "hi" else "hi",
+            can_sign_in=bool(settings.github_id or settings.can_mail),
+            with_github=bool(settings.github_id), with_email=settings.can_mail,
             path=values.pop("path", ""), **values,
         )  # fmt: skip
         return HTMLResponse(html, status)
@@ -379,9 +421,214 @@ def create_app(settings: Settings) -> FastAPI:
                ON CONFLICT (id) DO UPDATE SET login = excluded.login""",
             user, name,
         )  # fmt: skip
+        await enter(request, user)
+        return RedirectResponse(f"/{ui}/", 302)
+
+    async def enter(request: Request, user: int) -> None:
         request.session.clear()
         request.session["user"] = user
-        return RedirectResponse(f"/{ui}/", 302)
+        request.session["version"] = await request.app.state.pool.fetchval(
+            "SELECT version FROM users WHERE id = $1", user
+        )
+
+    @app.get("/{ui}/{name}")
+    async def account_page(request: Request, ui: Ui, name: str, user: Visitor) -> Response:
+        """Sign in, register, and the two pages that ask for the code from the email."""
+        if name not in ("sign-in", "register", "forgot", "confirm", "reset"):
+            raise HTTPException(404)
+        if user or not (settings.can_mail or (settings.github_id and name == "sign-in")):
+            return RedirectResponse(f"/{ui}/", 302)
+        email = ""
+        if name in ("confirm", "reset"):
+            email = await request.app.state.pool.fetchval(
+                "SELECT email FROM codes WHERE id = $1 AND page = $2 AND expires_at > now()",
+                request.session.get("code", ""), name,
+            )  # fmt: skip
+            if not email:
+                return RedirectResponse(
+                    f"/{ui}/{'register' if name == 'confirm' else 'forgot'}", 302
+                )
+        return page(ui, "account.html", None, path=name, email=email, minutes=accounts.MINUTES,
+                    shortest=accounts.SHORTEST, longest=accounts.LONGEST)  # fmt: skip
+
+    def says(ui: str, key: str, status: int = 400, **values: object) -> Problem:
+        return Problem(view.translator(ui if ui in view.UI else "en")(key, **values), status)
+
+    def address(wanted: Forgot | SignIn) -> str:
+        if not settings.can_mail:
+            raise HTTPException(404)
+        if email := accounts.clean_email(wanted.email):
+            return email
+        raise says(wanted.ui, "bad_email")
+
+    async def new_password(wanted: Register | Reset, email: str) -> str:
+        if not accounts.SHORTEST <= len(wanted.password) <= accounts.LONGEST:
+            raise says(wanted.ui, "bad_password", shortest=accounts.SHORTEST,
+                       longest=accounts.LONGEST)  # fmt: skip
+        if wanted.password.lower() == email or len(set(wanted.password)) < 4:
+            raise says(wanted.ui, "weak_password")
+        if wanted.password != wanted.again:
+            raise says(wanted.ui, "not_the_same")
+        all_guesses.check(0)
+        return await accounts.hash_password(wanted.password)
+
+    def may_mail(request: Request, email: str) -> None:
+        mails.check(email)
+        # Set by the network in front of Render, which replaces what a visitor sends.
+        if visitor_ip := request.headers.get("cf-connecting-ip"):
+            mails_from.check(visitor_ip)
+        all_mails.check(0)
+
+    async def mail_code(ui: str, kind: str, where: str, email: str, code: str) -> None:
+        t = view.translator(ui if ui in view.UI else "en")
+        if kind == "nothing" and where == "reset":
+            return  # Nobody has this account, so there is nobody to write to.
+        if kind == "nothing":
+            lines = [t("mail_known"), f"{settings.base_url}/{ui}/sign-in"]
+            await accounts.send(settings, email, t("mail_known_subject"), lines)
+            return
+        lines = [t("mail_code", code=code), t("mail_expires", minutes=accounts.MINUTES)]
+        await accounts.send(
+            settings, email, t("mail_subject", code=code), [*lines, t("mail_ignore")]
+        )
+
+    waiting_mails: set[asyncio.Task[None]] = set()
+
+    async def ask_code(
+        request: Request, ui: str, kind: str, where: str, email: str, password: str | None = None
+    ) -> dict[str, str]:
+        ui = ui if ui in view.UI else "en"
+        request_id, code = secrets.token_urlsafe(24), accounts.new_code()
+        await request.app.state.pool.execute(
+            """INSERT INTO codes (id, kind, page, email, password, code, expires_at)
+               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7))""",
+            request_id, kind, where, email, password,
+            accounts.seal(settings, request_id, code), accounts.MINUTES,
+        )  # fmt: skip
+        if where == "reset":
+            # Not waited for: the time would show whether the account exists.
+            async def quietly() -> None:
+                with suppress(accounts.MailError):
+                    await mail_code(ui, kind, where, email, code)
+
+            task = asyncio.create_task(quietly())
+            waiting_mails.add(task)
+            task.add_done_callback(waiting_mails.discard)
+        else:
+            try:
+                await mail_code(ui, kind, where, email, code)
+            except accounts.MailError:
+                raise says(ui, "mail_failed", 502) from None
+        request.session["code"] = request_id
+        return {"go": f"/{ui}/{where}"}
+
+    async def use_code(request: Request, wanted: Code, where: str) -> Any:
+        """The request this code belongs to. Each code works once and allows a few tries."""
+        pool, request_id = request.app.state.pool, request.session.get("code", "")
+        row = await pool.fetchrow(
+            """UPDATE codes SET tries = tries + 1
+               WHERE id = $1 AND page = $2 AND tries < $3 AND expires_at > now() RETURNING *""",
+            request_id, where, accounts.TRIES,
+        )  # fmt: skip
+        if not row:
+            raise says(wanted.ui, "code_over")
+        made = accounts.seal(settings, request_id, re.sub(r"\s", "", wanted.code))
+        if row["kind"] == "nothing" or not hmac.compare_digest(made, row["code"]):
+            raise says(wanted.ui, "code_wrong")
+        return row
+
+    async def finish_code(connection: Any, wanted: Code, row: Any) -> None:
+        if not await connection.fetchval("DELETE FROM codes WHERE id = $1 RETURNING 1", row["id"]):
+            raise says(wanted.ui, "code_over")
+
+    @app.post("/api/register")
+    async def register(request: Request) -> dict[str, str]:
+        wanted = await fields(request, Register)
+        email = address(wanted)
+        password = await new_password(wanted, email)
+        may_mail(request, email)
+        known = await request.app.state.pool.fetchval("SELECT 1 FROM users WHERE email = $1", email)
+        # The page looks the same either way. Only the owner of the address learns more.
+        kind = "nothing" if known else "register"
+        return await ask_code(request, wanted.ui, kind, "confirm", email, password)
+
+    @app.post("/api/forgot")
+    async def forgot(request: Request) -> dict[str, str]:
+        wanted = await fields(request, Forgot)
+        email = address(wanted)
+        may_mail(request, email)
+        known = await request.app.state.pool.fetchval("SELECT 1 FROM users WHERE email = $1", email)
+        return await ask_code(request, wanted.ui, "reset" if known else "nothing", "reset", email)
+
+    @app.post("/api/code-again")
+    async def code_again(request: Request) -> dict[str, str]:
+        wanted = await fields(request, Again)
+        old = await request.app.state.pool.fetchrow(
+            "SELECT * FROM codes WHERE id = $1 AND expires_at > now()",
+            request.session.get("code", ""),
+        )
+        if not old:
+            raise says(wanted.ui, "code_over")
+        may_mail(request, old["email"])
+        done = await ask_code(
+            request, wanted.ui, old["kind"], old["page"], old["email"], old["password"]
+        )
+        await request.app.state.pool.execute("DELETE FROM codes WHERE id = $1", old["id"])
+        return done
+
+    @app.post("/api/confirm")
+    async def confirm(request: Request) -> dict[str, str]:
+        wanted = await fields(request, Code)
+        row = await use_code(request, wanted, "confirm")
+        # Negative, so that it can never be the number of a GitHub account.
+        user = -1 - secrets.randbits(62)
+        async with request.app.state.pool.acquire() as connection, connection.transaction():
+            await finish_code(connection, wanted, row)
+            made = await connection.fetchval(
+                """INSERT INTO users (id, login, email, password) VALUES ($1, $2, $2, $3)
+                   ON CONFLICT (email) DO NOTHING RETURNING 1""",
+                user, row["email"], row["password"],
+            )  # fmt: skip
+        if not made:
+            raise says(wanted.ui, "code_over")
+        await enter(request, user)
+        return {"go": f"/{wanted.ui if wanted.ui in view.UI else 'en'}/"}
+
+    @app.post("/api/reset")
+    async def reset(request: Request) -> dict[str, str]:
+        wanted = await fields(request, Reset)
+        pool = request.app.state.pool
+        email = await pool.fetchval(
+            "SELECT email FROM codes WHERE id = $1", request.session.get("code", "")
+        )
+        # Before the code is used up, so that a typing mistake does not cost a try.
+        password = await new_password(wanted, email or "")
+        row = await use_code(request, wanted, "reset")
+        async with pool.acquire() as connection, connection.transaction():
+            await finish_code(connection, wanted, row)
+            user = await connection.fetchval(
+                """UPDATE users SET password = $2, version = version + 1
+                   WHERE email = $1 RETURNING id""",
+                row["email"], password,
+            )  # fmt: skip
+        if user is None:
+            raise says(wanted.ui, "code_over")
+        await enter(request, user)
+        return {"go": f"/{wanted.ui if wanted.ui in view.UI else 'en'}/"}
+
+    @app.post("/api/sign-in")
+    async def sign_in(request: Request) -> dict[str, str]:
+        wanted = await fields(request, SignIn)
+        email = address(wanted)
+        guesses.check(email)
+        all_guesses.check(0)
+        user = await request.app.state.pool.fetchrow(
+            "SELECT id, password FROM users WHERE email = $1", email
+        )
+        if not await accounts.password_fits(wanted.password, user and user["password"]):
+            raise says(wanted.ui, "sign_in_wrong", 401)
+        await enter(request, user["id"])
+        return {"go": f"/{wanted.ui if wanted.ui in view.UI else 'en'}/"}
 
     @app.post("/api/sign-out")
     async def sign_out(request: Request) -> dict[str, str]:

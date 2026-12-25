@@ -104,7 +104,13 @@ uv run bharatready check "https://example.in/{lang}/" --fix --source-dir path/to
 
 Each rule applies to one language, such as `.button:lang(ta)`, so your original pages stay the same. You get `fixes.css` and, with `--source-dir`, a `fixes.patch` to review and apply with `git apply`. Your files are never edited.
 
+## Use it from an AI assistant
+
+Claude Code, VS Code, Cursor and other assistants can run the checks through the built-in MCP server, and prove their own repairs. It only opens sites on your computer, unless you allow others. [How to set it up](docs/MCP.md).
+
 ## Website
+
+**Live: [bharatready.onrender.com](https://bharatready.onrender.com).** It runs on free hosting, so the first visit can take a minute.
 
 The same checks without installing anything: sign in with GitHub, enter an address, and watch the report fill up. It works in English and Hindi, and has a public example report.
 
@@ -204,6 +210,17 @@ It also raised no false alarms on 72 views of clean pages, on phone and desktop 
 
 These bugs were planted by this project in its own demo shop, so expect lower scores on real sites. [How the benchmark works](docs/BENCHMARK.md).
 
+### On real software
+
+BharatReady checked Django's admin, Sphinx and Material for MkDocs in Hindi, Tamil and Bengali. It made 200 reports, and none was found to be wrong. Most are texts that were never translated.
+
+- **A Tamil text that says the opposite.** Django's help for the superuser switch tells Tamil readers that the user does *not* have all permissions.
+- **Hindi letters that lose their tops** on a button that is too low:
+
+![Choose all अनुमतियाँ, before and after the repair](docs/images/django-hindi.png)
+
+[The full case study](docs/CASE_STUDY.md), with who judged the reports and what this does not prove.
+
 ### Repairs
 
 Held-out half, 348 layout bugs where text was really hidden. After each repair, a separate judge draws the page and looks for text that is still missing.
@@ -233,10 +250,13 @@ On the demo shop's own correct texts, `--meaning` questioned 17 of 98 and `--bac
 - Overlapping elements are not detected.
 - WebSocket messages are blocked only with `--explore`.
 - Letters cut by rounded corners are not detected.
+- Repairs are checked for hidden, lost and covered text, not for how icons and pictures look afterwards.
 - Repairs cover layout only. Wording, formats and fonts are reported but not repaired.
 - Tests cover Hindi, Tamil and Bengali. Other Indian scripts are only checked for fonts.
 
 ## Development
+
+[How it works, and why it is built this way](docs/ARCHITECTURE.md).
 
 ```
 uv run pytest

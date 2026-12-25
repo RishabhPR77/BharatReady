@@ -255,6 +255,30 @@ def test_suggested_text_is_checked_by_code(fake: Fake) -> None:
     assert shorter(client(), "Pay ₹500 now", "कृपया ₹500 अभी दें", "hi") == ["₹500 अभी दें"]
 
 
+def test_our_own_shortener_checks_what_it_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from bharatready.shorten import Shortener
+
+    own = Shortener.__new__(Shortener)
+
+    class Judge:
+        def compare(self, english: str, text: str, lang: str) -> tuple[str, str] | None:
+            return ("needs_review", "") if text == "गलत अर्थ" else None
+
+    own.judge = Judge()  # type: ignore[assignment]
+    written = [
+        "3 दिन में",
+        "3 दिन में",
+        "5 दिन में",
+        "गलत अर्थ",
+        "within 3 days",
+        "",
+        "3 दिन में ही मिल जाएगा जी",
+    ]
+    monkeypatch.setattr(own, "write", lambda *_: written)
+    assert own.shorter("Within 3 days", "3 दिनों के अंदर मिलेगा", "hi") == ["3 दिन में"]
+    assert own.shorter("Within 3 days", "3 दिनों के अंदर मिलेगा", "mr") == []
+
+
 async def test_shorter_wording_must_fit_the_page(fake: Fake, tmp_path: Path) -> None:
     """A box that cannot grow without covering its neighbour, so only new words can help."""
 

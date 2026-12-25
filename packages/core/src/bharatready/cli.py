@@ -27,6 +27,7 @@ from bharatready.meaning import Labse, MeaningUnavailable
 from bharatready.models import Report
 from bharatready.report import KIND_NAMES, SEVERITY_NAMES, VERDICTS, write_report
 from bharatready.runner import Options, run
+from bharatready.shorten import Shortener
 from bharatready.source import SourceTree
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -50,6 +51,14 @@ def _read(path: Path | None, load: Callable[[Path], T], option: str) -> T | None
         return load(path) if path else None
     except (OSError, ValueError) as error:
         raise typer.BadParameter(f"Cannot read it: {error}", param_hint=option) from error
+
+
+def _labse(use: bool) -> Labse | None:
+    try:
+        return Labse() if use else None
+    except MeaningUnavailable as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(2) from error
 
 
 def _load_model(meaning: bool, back_translate: bool) -> MeaningModel | None:
@@ -128,7 +137,7 @@ def check(
     cookie: Annotated[
         str | None, typer.Option(help="Name of the cookie that stores the language.")
     ] = None,
-    keep: Annotated[str, typer.Option(help="Words that should stay in English.")] = "",
+    keep: Annotated[str, typer.Option(help="Words and names that should stay in English.")] = "",
     allow_request: Annotated[
         list[str] | None,
         typer.Option(help="Pattern of a POST address that is safe to call. Repeatable."),
@@ -151,6 +160,13 @@ def check(
     ] = 40,
     session: Annotated[
         Path | None, typer.Option(help='A signed-in session saved by "bharatready login".')
+    ] = None,
+    shorten: Annotated[
+        str | None,
+        typer.Option(
+            help="With --fix, also suggest shorter wording with this model: a folder, or its name "
+            "on Hugging Face. Hindi, Tamil and Bengali. Runs on this computer."
+        ),
     ] = None,
     fix: Annotated[
         bool, typer.Option("--fix", help="Try layout repairs and write those that work.")
@@ -190,6 +206,14 @@ def check(
     )
     if session and not session.is_file():
         raise typer.BadParameter(f"There is no file {session}.", param_hint="--session")
+    if shorten:
+        if not fix:
+            raise typer.BadParameter("It needs --fix.", param_hint="--shorten")
+        try:
+            options.shortener = Shortener(shorten, judge=Labse())
+        except MeaningUnavailable as error:
+            typer.echo(str(error), err=True)
+            raise typer.Exit(2) from error
     options.ai_meaning = ai_meaning
     options.llm = _connect(use_ai or ai_meaning, ai_model, ai_limit)
     try:
@@ -303,7 +327,7 @@ def files(
     glossary: Annotated[Path | None, typer.Option(help="CSV file of approved words.")] = None,
     meaning: Meaning = False,
     back_translate: BackTranslate = False,
-    keep: Annotated[str, typer.Option(help="Words that should stay in English.")] = "",
+    keep: Annotated[str, typer.Option(help="Words and names that should stay in English.")] = "",
     fail_on: Annotated[str, typer.Option(help="Exit with 1 on: breaks, any, or never.")] = "breaks",
     baseline: Annotated[
         Path | None,
@@ -467,6 +491,43 @@ def ai_forget(
     if not (chosen := ai.PROVIDERS.get(provider)):
         raise typer.BadParameter(f"Choose one of: {', '.join(ai.PROVIDERS)}.")
     typer.echo("Deleted." if ai.forget_key(chosen) else "There was no saved key.")
+
+
+@app.command()
+def mcp(
+    allow_site: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="A host the assistant may open besides this computer, such as staging.shop.in. "
+            "Repeatable."
+        ),
+    ] = None,
+    glossary: Annotated[Path | None, typer.Option(help="CSV file of approved words.")] = None,
+    source_dir: Annotated[
+        Path | None, typer.Option(help="Your site's code, to say which file each problem is in.")
+    ] = None,
+    meaning: Meaning = False,
+    keep: Annotated[str, typer.Option(help="Words and names that should stay in English.")] = "",
+) -> None:
+    """Let an AI assistant use the checks. The assistant starts this command itself."""
+    try:
+        from bharatready import mcp_server
+    except ImportError as error:
+        typer.echo("This needs an extra package. Install bharatready[mcp].", err=True)
+        raise typer.Exit(2) from error
+    sites = {site.strip().lower() for site in allow_site or []}
+    if wrong := [s for s in sites if not s or "/" in s or "*" in s]:
+        raise typer.BadParameter(
+            f"Give only the host, such as shop.in or shop.in:8080, not {wrong[0]!r}.",
+            param_hint="--allow-site",
+        )
+    mcp_server.build(
+        sites=mcp_server.LOCAL | sites,
+        glossary=_read(glossary, Glossary.load, "--glossary"),
+        model=_labse(meaning),
+        source_tree=_read(source_dir, SourceTree, "--source-dir"),
+        keep=_words(keep),
+    ).run("stdio")
 
 
 @app.command()

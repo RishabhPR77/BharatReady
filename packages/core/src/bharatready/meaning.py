@@ -71,6 +71,27 @@ class Labse:
         vector = np.tanh(hidden[0, 0] @ self._weights.T + self._bias)
         return vector / np.linalg.norm(vector)
 
+    def vectors(self, texts: list[str], batch: int = 64) -> Any:
+        """The numbers for many texts at once, one row each. Much faster than one by one."""
+        np = self._np
+        rows = np.zeros((len(texts), 768), dtype=np.float32)
+        # Texts of similar length together, so little is wasted on padding.
+        order = sorted(range(len(texts)), key=lambda n: len(texts[n]))
+        for start in range(0, len(order), batch):
+            part = order[start : start + batch]
+            ids = [self._tokenizer.encode(texts[n]).ids for n in part]
+            size = max(map(len, ids))
+            padded = np.array([i + [0] * (size - len(i)) for i in ids], dtype=np.int64)
+            every = {
+                "input_ids": padded,
+                "attention_mask": (np.arange(size) < np.array([[len(i)] for i in ids])) * 1,
+                "token_type_ids": np.zeros_like(padded),
+            }
+            inputs = {k: v.astype(np.int64) for k, v in every.items() if k in self._inputs}
+            found = np.tanh(self._session.run(None, inputs)[0][:, 0] @ self._weights.T + self._bias)
+            rows[part] = found / np.linalg.norm(found, axis=1, keepdims=True)
+        return rows
+
     def similarity(self, english: str, translated: str) -> float:
         return float(self._vector(english) @ self._vector(translated))
 

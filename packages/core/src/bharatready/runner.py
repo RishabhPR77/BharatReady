@@ -26,6 +26,7 @@ from bharatready.glossary import Glossary
 from bharatready.languages import Language, get_language, script_counts
 from bharatready.llm import AiError, Llm
 from bharatready.models import Issue, PageError, Report, TextItem
+from bharatready.shorten import Shortener
 from bharatready.source import SourceTree
 from bharatready.urls import SiteUrls, normalise
 
@@ -76,8 +77,13 @@ class Options:
     source_tree: SourceTree | None = None
     # Used only to suggest shorter wording. Its opinions are added after the run.
     llm: Llm | None = None
+    # Our own small model for the same job, on this computer. Tried before the AI company.
+    shortener: Shortener | None = None
     # Let the AI model read every translation, not only the unclear ones.
     ai_meaning: bool = False
+    # Which addresses a page may lead to. None means any. Without it, a page could send whoever
+    # chose the address, such as an AI assistant, to a site the user never allowed.
+    may_open: Callable[[str], bool] | None = None
     # Settings for the browser itself, used by the hosted version.
     proxy: str | None = None
     browser_args: Sequence[str] = ()
@@ -90,15 +96,28 @@ class LoadError(Exception):
     pass
 
 
-async def _load(page: Page, url: str, timeout_ms: int) -> None:
+class LeftSite(LoadError):
+    pass
+
+
+def _stay(page: Page, options: Options) -> None:
+    """Stop if the page has moved to an address that is not allowed."""
+    if options.may_open and not options.may_open(page.url):
+        raise LeftSite("The page led to another site, which is not allowed.")
+
+
+async def _load(page: Page, url: str, options: Options) -> None:
     """Open a page, trying once more if it fails."""
     for attempt in (1, 2):
         try:
-            response = await page.goto(url, wait_until="load", timeout=timeout_ms)
+            response = await page.goto(url, wait_until="load", timeout=options.timeout_ms)
+            _stay(page, options)
             if response and response.status >= 400:
                 raise LoadError(f"HTTP {response.status}")
             await settle(page)
             return
+        except LeftSite:
+            raise
         except (PlaywrightError, LoadError) as error:
             if attempt == 2:
                 raise LoadError(str(error).splitlines()[0]) from error
@@ -129,7 +148,7 @@ async def crawl(context: BrowserContext, urls: SiteUrls, options: Options) -> tu
     while queue and len(found) < options.max_pages:
         url = queue.popleft()
         try:
-            await _load(page, url, options.timeout_ms)
+            await _load(page, url, options)
         except LoadError as error:
             errors.append(PageError(lang=options.source, page=url, error=str(error)))
             continue
@@ -282,7 +301,7 @@ class _Run:
         return open_context(
             browser, lang, viewport=o.viewport, cookie=(o.cookie, start) if o.cookie else None,
             allow_requests=o.allow_requests, blocked=self.blocked, session=o.session,
-            clicking=o.explore > 0,
+            clicking=o.explore > 0, may_open=o.may_open,
         )  # fmt: skip
 
     async def finished(self, lang: Language, view: View) -> None:
@@ -311,7 +330,7 @@ class _Run:
             )  # fmt: skip
 
     async def load(self, page: Page, url: str) -> None:
-        await _load(page, url, self.options.timeout_ms)
+        await _load(page, url, self.options)
 
     async def open(self, page: Page, view: View, lang: Language) -> str:
         url = self.urls.translate(view.url, lang.code)
@@ -331,6 +350,8 @@ class _Run:
             try:
                 await self.open(page, view, lang)
                 issues, texts = await check_page(page, lang, url, self.options, control.texts)
+                # A script can also move the page after it has loaded.
+                _stay(page, self.options)
                 self.checked += 1
                 if lang == self.source:
                     self.control[view] = Control({_problem_key(i) for i in issues}, texts)
@@ -397,8 +418,15 @@ class _Run:
         # New wording is the last resort: only for text that no style change could fit.
         for issue in issues:
             original = english.get((issue.selector, "text"))
-            llm = self.options.llm
-            if llm and original and issue.kind == "cut_off" and not issue.fix:
+            llm, own = self.options.llm, self.options.shortener
+            if not original or issue.kind != "cut_off" or issue.fix:
+                continue
+            if own:
+                options = await asyncio.to_thread(
+                    own.shorter, original, issue.text, lang.code, self.options.glossary
+                )
+                issue.wording = await fixer.fitting(issue, options)
+            if llm and not issue.wording:
                 try:
                     options = await asyncio.to_thread(
                         shorter, llm, original, issue.text, lang.code, self.options.glossary

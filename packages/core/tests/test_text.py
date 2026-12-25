@@ -34,6 +34,14 @@ def test_wrong_script_and_partial_translation() -> None:
 
 def test_keep_list_is_respected() -> None:
     assert find_untranslated("Dukaan Prime", HI, frozenset({"dukaan", "prime"})) is None
+    names = frozenset({"tata motors", "motors", "material for mkdocs"})
+    assert find_untranslated("Tata Motors", HI, names) is None
+    assert find_untranslated("Material for MkDocs", HI, names) is None
+    assert find_untranslated("यह material for mkdocs से बना है", HI, names) is None
+    assert find_untranslated("Tata Motorsport", HI, names)
+    # Found by checking Django and Sphinx.
+    assert find_untranslated("Go", HI) and find_untranslated("km", HI) is None
+    assert find_untranslated("DEBUG=True", HI) is None
 
 
 @pytest.mark.parametrize(

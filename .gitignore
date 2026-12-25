@@ -11,3 +11,7 @@ bharatready-report/
 evals/runs/
 .claude/
 bharatready-session.json
+
+# Downloaded texts and trained models
+training/
+drafts/

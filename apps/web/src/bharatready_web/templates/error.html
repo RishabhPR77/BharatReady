@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ t("error_title") }}{% endblock %}
-{% block main %}
-<h1>{{ t("error_title") }}</h1>
-{% if message %}<p lang="en" translate="no">{{ message }}</p>{% else %}<p>{{ t("not_found") }}</p>{% endif %}
-<p><a href="/{{ ui }}/">{{ t("back_home") }}</a></p>
+{% block sign %}>{{ t("error_title") }}{% endblock %}
+{% block beside %}
+{% if message %}<p class="lead" lang="en" translate="no">{{ message }}</p>{% else %}<p class="lead">{{ t("not_found") }}</p>{% endif %}
+<p><a class="button go" href="/{{ ui }}/">{{ t("back_home") }}</a></p>
 {% endblock %}

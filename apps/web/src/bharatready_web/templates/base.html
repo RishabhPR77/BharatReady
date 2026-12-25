@@ -1,3 +1,4 @@
+{% import "icons.html" as icons_ %}
 <!doctype html>
 <html lang="{{ ui }}">
 <head>
@@ -10,24 +11,33 @@
 <link rel="alternate" hreflang="{{ other }}" href="/{{ other }}/{{ path }}">
 <script src="/static/app.js" defer></script>
 </head>
-<body>
+<body class="{% block kind %}inner{% endblock %}">
 <header>
   <a class="brand" translate="no" href="/{{ ui }}/">BharatReady</a>
   <nav>
-    <a href="/{{ ui }}/demo">{{ t("nav_demo") }}</a>
+    <a href="/{{ ui }}/demo"{% if path == "demo" %} aria-current="page"{% endif %}>{{ icons_.icon("report") }}<span>{{ t("nav_demo") }}</span></a>
     {% if user %}
-    <a href="/{{ ui }}/runs">{{ t("nav_runs") }}</a>
-    <a href="/{{ ui }}/sites">{{ t("nav_sites") }}</a>
-    <button class="link" data-post="/api/sign-out">{{ t("sign_out") }}</button>
+    <a href="/{{ ui }}/runs"{% if path == "runs" %} aria-current="page"{% endif %}>{{ icons_.icon("list") }}<span>{{ t("nav_runs") }}</span></a>
+    <a href="/{{ ui }}/sites"{% if path == "sites" %} aria-current="page"{% endif %}>{{ icons_.icon("site") }}<span>{{ t("nav_sites") }}</span></a>
+    <button class="link" data-post="/api/sign-out">{{ icons_.icon("out") }}<span>{{ t("sign_out") }}</span></button>
     {% elif can_sign_in %}
-    <a href="/login?ui={{ ui }}">{{ t("sign_in") }}</a>
+    <a href="/{{ ui }}/sign-in"{% if path == "sign-in" %} aria-current="page"{% endif %}>{{ icons_.icon("out") }}<span>{{ t("enter") }}</span></a>
     {% endif %}
-    <a translate="no" lang="{{ other }}" href="/{{ other }}/{{ path }}">{{ t("other_language") }}</a>
+    <a class="tongue" translate="no" lang="{{ other }}" href="/{{ other }}/{{ path }}">{{ t("other_language") }}</a>
   </nav>
 </header>
 <main>
-{% block main %}{% endblock %}
+{% block page %}
+<div class="sky"><div class="masthead"><div class="plate title"><h1{% block sign %}{% endblock %}</h1></div><div class="beside">{% block beside %}{% endblock %}</div></div></div>
+<div class="edge" aria-hidden="true"></div>
+<div class="page">{% block main %}{% endblock %}</div>
+{% endblock %}
 </main>
+<footer><div>
+  <span class="brand" translate="no">BharatReady</span>
+  <span>{{ t("free_note") }}</span>
+  <a href="https://github.com/RishabhPR77/BharatReady">{{ t("source_code") }}</a>
+</div></footer>
 <p id="message" role="alert" hidden></p>
 </body>
 </html>

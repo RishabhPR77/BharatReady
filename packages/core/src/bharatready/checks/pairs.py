@@ -17,14 +17,25 @@ Finding = tuple[Kind, Severity, str]
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _ICU = re.compile(r"\{\s*(\w+)\s*,\s*(?:plural|select|selectordinal)\b")
-_ENGLISH_NO = re.compile(r"\b(?:not|never|cannot|without|no(?!\.))\b|n['’]t\b", re.IGNORECASE)
+_ENGLISH_NO = re.compile(
+    r"\b(?:(?<!or )not(?! only)|never|cannot|without|no(?!\.))\b|n['’]t\b", re.IGNORECASE
+)
 # How each language says "not", "no", "without" or "cannot".
 _NEGATION = {
-    "hi": r"नहीं|(?<!\S)(?:न|ना|मत|बिना|बग़ैर|बगैर)(?!\S)",
-    "mr": r"नाही|नका|नये|नको|(?<!\S)(?:न|विना)(?!\S)|शिवाय",
+    "hi": r"नहीं|(?<![\u0900-\u097f])(?:न|ना|मत|बिना|बग़ैर|बगैर)(?![\u0900-\u097f])|रहित",
+    "mr": r"नाही|नका|नये|नको|(?<![\u0900-\u097f])(?:न|विना)(?![\u0900-\u097f])|शिवाय",
     "ta": r"இல்ல|வேண்டா|கூடாது|முடியா|ாது(?!\w)|ாதீர்|ாமல்|ாத(?!\w)|அல்ல|இன்றி",
     # ই and ও only add emphasis: ছাড়াই is still "without".
-    "bn": r"(?<!\S)(?:না|নেই|নয়|নি|ছাড়া|বিনা)[ইও]?(?![\w\u0980-\u09ff])",
+    "bn": r"(?<![\u0980-\u09ff])(?:না|নেই|নয়|নি|ছাড়া|বিনা)[ইও]?(?![\u0980-\u09ff])|বিহীন",
+}
+# More ways to say it, for every English word but "without". Most are endings of the main verb:
+# "without paying" must not become "did not pay". Others say it in one word, such as "failed".
+_NEGATIVE_VERB = {
+    "hi": r"नही|असफल|विफल|असमर्थ|अक्षम|अनुपलब्ध|अमान्य|अवैध",
+    "ta": r"ில்லை|ில்லா|[மய]ல்ல(?!\w)|மாட்ட|தோல்வி",
+    # কোম্পানি and পানি also end in নি, so the letter before it counts.
+    "bn": r"(?:য়|ে|ন|[রলসছখব]ি)নি(?![\u0980-\u09ff])|[\u0980-\u09ff]{2}েনা(?![\u0980-\u09ff])"
+    r"|(?<!\S)(?:নই|নন|নও)(?!\S)|ব্যর্থ|অনুপস্থিত|অবৈধ|অসম্ভব|অক্ষম",
 }
 
 
@@ -56,6 +67,8 @@ def compare_negation(english: str, translated: str, lang: Language) -> str | Non
     pattern = _NEGATION.get(lang.code)
     if not pattern or not (found := _ENGLISH_NO.search(english)):
         return None
+    if found.group().lower() != "without" and lang.code in _NEGATIVE_VERB:
+        pattern += "|" + _NEGATIVE_VERB[lang.code]
     # Some letters can be stored in two ways. NFC makes both sides the same.
     if re.search(unicodedata.normalize("NFC", pattern), unicodedata.normalize("NFC", translated)):
         return None

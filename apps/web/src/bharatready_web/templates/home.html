@@ -1,35 +1,62 @@
 {% extends "base.html" %}
-{% block main %}
-<h1>{{ t("tagline") }}</h1>
-<p class="lead">{{ t("intro") }}</p>
-<p class="actions">
-  {% if not user and can_sign_in %}<a class="button" href="/login?ui={{ ui }}">{{ t("sign_in") }}</a>{% endif %}
-  <a class="button {{ '' if not user and not can_sign_in else 'quiet' }}" href="/{{ ui }}/demo">{{ t("see_example") }}</a>
-</p>
+{% import "icons.html" as icons_ %}
+{% block kind %}home{% endblock %}
+{% block page %}
+<div class="sky">
+  <div class="hero">
+    <div class="pitch">
+      <h1>{{ t("headline") }}</h1>
+      <p class="lead">{{ t("intro", count=languages|length) }}</p>
+      <p class="actions">
+        {% if user %}<a class="button go" href="#check">{{ t("check_mine") }}</a>
+        {% elif can_sign_in %}<a class="button go" href="/{{ ui }}/sign-in">{{ t("check_mine") }}</a>{% endif %}
+        <a class="button {{ 'quiet' if user or can_sign_in }}" href="/{{ ui }}/demo">{{ t("see_example") }}</a>
+      </p>
+      <p>{{ t("sign_in_off") if not user and not can_sign_in else t("free_note") }}</p>
+    </div>
+    <div class="station" id="sign">
+      <div class="signal" aria-hidden="true"><i class="red"></i><i class="green"></i></div>
+      <div class="plate">
+        <div class="names" translate="no"><span class="top" lang="hi">भारत रेडी</span><span class="mid" lang="en">BHARATREADY</span><span class="low" lang="ta">பாரத் ரெடி</span></div>
+        <div class="sign-foot">
+          <span id="sign-text" role="status" data-broken="{{ t('sign_broken') }}" data-fixed="{{ t('sign_fixed') }}">{{ t("sign_broken") }}</span>
+          <button type="button" id="sign-button" data-broken="{{ t('sign_fix') }}" data-fixed="{{ t('sign_break') }}">{{ t("sign_fix") }}</button>
+        </div>
+      </div>
+      <div class="posts" aria-hidden="true"><i></i><i></i></div>
+    </div>
+  </div>
+</div>
+<div class="edge" aria-hidden="true"></div>
+<div class="rails" aria-hidden="true"><div class="train" translate="no">
+  {% for copy in (1, 2) %}<div class="coach loco"><div class="windows"><i></i><i></i></div><span lang="en">BharatReady</span><div class="wheels"><i></i><i></i><i></i></div></div>
+  {% for code in languages %}<div class="coach"><div class="windows"><i></i><i></i><i></i><i></i></div><span lang="{{ code }}">{{ native[code] }}</span><div class="wheels"><i></i><i></i><i></i></div></div>{% endfor %}{% endfor %}
+</div></div>
+
 {% if user %}
-<section>
+<div class="band pale" id="check"><div class="inside">
 <h2>{{ t("new_title") }}</h2>
-<form id="new-run" data-ui="{{ ui }}">
-  <label for="url">{{ t("address") }}</label>
-  <input id="url" name="url" type="url" required maxlength="500" autocomplete="url" aria-describedby="url-help">
-  <p id="url-help" class="soft" translate="no">{{ t("address_help") }}</p>
-  <fieldset>
+<form id="new-run" class="ticket-form" data-ui="{{ ui }}">
+  <div class="counter">
+  <div class="part one">
+    <label for="url">{{ t("address") }}</label>
+    <input id="url" name="url" type="url" required maxlength="500" autocomplete="url" aria-describedby="url-help">
+    <p id="url-help" class="soft" translate="no">{{ t("address_help") }}</p>
+  </div>
+  <fieldset class="part two">
     <legend>{{ t("languages") }}</legend>
     <div class="choices">
     {% for code in languages %}<label translate="no"><input type="checkbox" name="languages" value="{{ code }}" {{ "checked" if code == "hi" }}> <span lang="{{ code }}">{{ native[code] }}</span></label>{% endfor %}
     </div>
   </fieldset>
-  <p class="soft">{{ t("source") }}</p>
-  <label class="check"><input type="checkbox" name="explore"> <span>{{ t("explore") }}</span></label>
-  <p class="soft">{{ t("limit_note", pages=limits.pages, langs=limits.languages, more=limits.owner_pages, more_langs=limits.owner_languages) }}</p>
-  <fieldset>
+  <fieldset class="part three">
     <legend>{{ t("ai_title") }}</legend>
-    <p>{{ t("ai_text") }}</p>
-    <label for="provider">{{ t("ai_provider") }}</label>
-    <select id="provider" name="provider">
-      <option value="">{{ t("ai_none") }}</option>
-      {% for p in providers.values() %}<option translate="no" value="{{ p.id }}" data-page="{{ p.key_page }}">{{ p.name }}</option>{% endfor %}
-    </select>
+    <p class="soft">{{ t("ai_text") }}</p>
+    <p class="ask" id="provider-name">{{ t("ai_provider") }}</p>
+    <div class="choices" role="radiogroup" aria-labelledby="provider-name">
+      <label><input type="radio" name="provider" value="" checked> <span>{{ t("ai_none") }}</span></label>
+      {% for p in providers.values() %}<label translate="no"><input type="radio" name="provider" value="{{ p.id }}" data-page="{{ p.key_page }}"> <span>{{ p.name }}</span></label>{% endfor %}
+    </div>
     <div id="ai-key" hidden>
       <label for="key">{{ t("ai_key") }}</label>
       <input id="key" name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false">
@@ -38,24 +65,94 @@
       <button type="button" class="quiet" id="load-models">{{ t("ai_load") }}</button>
     </div>
     <div id="ai-model" hidden data-recommended="{{ t('ai_recommended') }}">
-      <label for="model">{{ t("ai_model") }}</label>
-      <select id="model" name="model"></select>
+      <p class="ask" id="model-name">{{ t("ai_model") }}</p>
+      <input id="find-model" type="search" placeholder="{{ t('ai_find') }}" aria-label="{{ t('ai_find') }}" hidden>
+      <div class="choices models" id="models" role="radiogroup" aria-labelledby="model-name"></div>
     </div>
   </fieldset>
-  <p>{{ t("permission") }}</p>
-  <button>{{ t("start") }}</button>
+  </div>
+  <div class="stub">
+    <h3>{{ t("ticket_title") }}</h3>
+    <p class="journey"><span lang="en" translate="no">English</span><span id="chosen" data-none="{{ t('ticket_none') }}" translate="no"></span></p>
+    <label class="check"><input type="checkbox" name="explore"> <span>{{ t("explore") }}</span></label>
+    <p class="small">{{ t("limit_note", pages=limits.pages, langs=limits.languages, more=limits.owner_pages, more_langs=limits.owner_languages) }}</p>
+    <p class="small">{{ t("permission") }}</p>
+    <button class="go">{{ t("start") }}</button>
+  </div>
 </form>
-</section>
-{% elif not can_sign_in %}<p class="soft">{{ t("sign_in_off") }}</p>
+</div></div>
 {% endif %}
-<section>
-<h2>{{ t("why_title") }}</h2>
-<ul><li>{{ t("why_1") }}</li><li>{{ t("why_2") }}</li><li>{{ t("why_3") }}</li></ul>
-</section>
-<section>
+
+<div class="band night"><div class="inside">
+  <h2>{{ t("finds_title") }}</h2>
+  <ul class="finds" id="finds">
+    {% for kind, lang, wrong, right in (
+      ("cut_off", "ta", "கூடையில் சேர்க்கவும்", "கூடையில் சேர்க்கவும்"),
+      ("clipped", "hi", "हिन्दी", "हिन्दी"),
+      ("untranslated", "bn", "My orders", "আমার অর্ডার"),
+      ("placeholder", "hi", "नमस्ते {name}", "नमस्ते आशा"),
+      ("format", "en", "₹1,234,567", "₹12,34,567"),
+      ("tofu", "gu", "□□□□□", "ગુજરાતી")) %}
+    <li class="{{ kind }}">
+      <h3>{{ t("kind_" ~ kind) }}</h3>
+      <p translate="no">{{ t("about_" ~ kind) }}</p>
+      <div class="pair">
+        <div class="wrong"><b>✕ <span>{{ t("wrong") }}</span></b><span class="sample" lang="{{ lang }}" translate="no"><span>{{ wrong }}</span></span></div>
+        <div class="right"><b>✓ <span>{{ t("right") }}</span></b><span class="sample" lang="{{ lang }}" translate="no"><span>{{ right }}</span></span></div>
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+</div></div>
+
+<div class="band yellow"><div class="inside">
+  <h2>{{ t("how_title") }}</h2>
+  <div class="route">
+  <div class="shuttle" aria-hidden="true"><i></i><i></i></div>
+  <ol class="stops">
+    <li><div class="art" aria-hidden="true" translate="no"><span class="bar">https://example.in/hi/</span><span class="chips"><b lang="hi">हिन्दी</b><b lang="ta">தமிழ்</b><b lang="bn">বাংলা</b></span></div>
+      <h3>{{ t("how_1") }}</h3><p>{{ t("how_1_text") }}</p></li>
+    <li><div class="art phones" aria-hidden="true" translate="no"><span class="phone" lang="en"><i></i><i></i><b>Add to cart</b></span><span class="phone" lang="hi"><i></i><i></i><b>कार्ट में जोड़ें</b></span></div>
+      <h3>{{ t("how_2") }}</h3><p>{{ t("how_2_text") }}</p></li>
+    <li><div class="art fixes" aria-hidden="true" translate="no"><span class="bad">✕ <b lang="hi"><span>चेकआउट पर जाएँ</span></b></span><span class="ok">✓ <b lang="hi"><span>चेकआउट पर जाएँ</span></b></span></div>
+      <h3>{{ t("how_3") }}</h3><p>{{ t("how_3_text") }}</p></li>
+    <li><div class="art sheet" aria-hidden="true" translate="no"><span lang="hi">हिन्दी <b>95</b></span><span lang="ta">தமிழ் <b>96</b></span><span lang="bn">বাংলা <b>98</b></span></div>
+      <h3>{{ t("how_4") }}</h3><p>{{ t("how_4_text") }}</p></li>
+  </ol>
+  </div>
+</div></div>
+
+<div class="band blue"><div class="inside proof">
+  <div><h2>{{ t("proof_title") }}</h2><p class="huge" translate="no">632 / 632</p></div>
+  <div><p class="lead">{{ t("proof_text") }}</p>
+    <svg class="dots" viewBox="0 0 790 80" aria-hidden="true"><pattern id="dot" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3.6"/></pattern><rect width="790" height="80" fill="url(#dot)"/></svg>
+    <p>{{ t("proof_dots") }}</p></div>
+</div></div>
+
+<div class="band cream"><div class="inside">
+  <h2>{{ t("django_title") }}</h2>
+  <p class="lead">{{ t("django_text") }}</p>
+  <div class="real">
+    <div class="signpost">
+      <p class="arrow ahead"><small>{{ t("django_en") }}</small>{{ t("django_en_text") }}</p>
+      <p class="arrow back"><small>{{ t("django_ta") }}</small>{{ t("django_ta_text") }}</p>
+      <p class="base">{{ t("django_opposite") }}</p>
+    </div>
+    <div class="lens">
+      <div aria-hidden="true" translate="no" lang="hi"><span class="cutoff">अनुमतियाँ</span><b>↓</b><span>अनुमतियाँ</span></div>
+      <p>{{ t("django_clip") }}</p>
+    </div>
+  </div>
+  <p><a class="button" href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/CASE_STUDY.md">{{ t("django_link") }}</a></p>
+</div></div>
+
+<div class="band sky"><div class="inside">
 <h2>{{ t("data_title") }}</h2>
-<p>{{ t("data_text", days=limits.keep_days) }}</p>
-<p>{{ t("data_key") }}</p>
-{% if user %}<button class="danger" data-post="/api/account/delete" data-sure="{{ t('account_sure') }}">{{ t("account_delete") }}</button>{% endif %}
-</section>
+<ul class="tags">
+  <li>{{ icons_.icon("eye") }}<h3>{{ t("data_1") }}</h3><p>{{ t("data_1_text") }}</p></li>
+  <li>{{ icons_.icon("lock") }}<h3>{{ t("data_2") }}</h3><p>{{ t("data_2_text", days=limits.keep_days) }}</p></li>
+  <li>{{ icons_.icon("key") }}<h3>{{ t("data_3") }}</h3><p>{{ t("data_3_text") }}</p></li>
+</ul>
+{% if user %}<p class="leave"><button class="danger" data-post="/api/account/delete" data-sure="{{ t('account_sure') }}">{{ t("account_delete") }}</button></p>{% endif %}
+</div></div>
 {% endblock %}

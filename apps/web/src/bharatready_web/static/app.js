@@ -46,47 +46,126 @@ for (const slider of document.querySelectorAll(".compare input")) {
   slider.addEventListener("input", () => pictures.style.setProperty("--cut", slider.value + "%"));
 }
 
+// The sign on the start page: the same letters, cut off and whole.
+const sign = $("sign");
+if (sign) {
+  const button = $("sign-button");
+  const set = (broken) => {
+    sign.classList.toggle("broken", broken);
+    for (const part of [$("sign-text"), button]) part.textContent = part.dataset[broken ? "broken" : "fixed"];
+  };
+  set(true);
+  button.addEventListener("click", () => set(!sign.classList.contains("broken")));
+}
+
+const watcher = new IntersectionObserver((entries) => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    entry.target.classList.add("seen");
+    watcher.unobserve(entry.target);
+  }
+}, { threshold: 0.15 });
+if ($("finds")) watcher.observe($("finds"));
+
+for (const button of document.querySelectorAll(".copy")) {
+  const text = button.textContent;
+  button.addEventListener("click", async () => {
+    await navigator.clipboard.writeText(button.previousElementSibling.textContent);
+    button.textContent = button.dataset.copied;
+    setTimeout(() => (button.textContent = text), 2000);
+  });
+}
+
 const form = $("new-run");
 if (form) {
-  const { provider, key, model } = form.elements;
+  const { key } = form.elements;
+  const picked = (name) => form.querySelector(`[name=${name}]:checked`);
+  const models = $("models");
+  const find = $("find-model");
+  const chosen = $("chosen");
+  const list = () => {
+    const names = [...form.querySelectorAll("[name=languages]:checked")].map((box) => {
+      const name = document.createElement("b");
+      name.lang = box.value;
+      name.textContent = box.nextElementSibling.textContent;
+      return name;
+    });
+    chosen.replaceChildren(...(names.length ? names : [chosen.dataset.none]));
+  };
+  form.addEventListener("change", list);
+  list();
   const forget = () => {
-    model.replaceChildren();
+    models.replaceChildren();
     $("ai-model").hidden = true;
   };
-  provider.addEventListener("change", () => {
-    key.value = "";
-    forget();
-    $("ai-key").hidden = !provider.value;
-    if (provider.value) $("key-page").href = provider.selectedOptions[0].dataset.page;
-  });
+  for (const box of form.querySelectorAll("[name=provider]")) {
+    box.addEventListener("change", () => {
+      key.value = "";
+      forget();
+      $("ai-key").hidden = !box.value;
+      if (!box.value) return;
+      $("key-page").href = box.dataset.page;
+      key.focus();
+    });
+  }
   key.addEventListener("input", forget);
-  const load = async () => {
-    const found = await post("/api/models", { provider: provider.value, key: key.value }, $("load-models"));
-    if (!found) return;
-    const word = $("ai-model").dataset.recommended;
-    model.replaceChildren(
-      ...found.models.map((name) => new Option(found.suggested.includes(name) ? `${name} (${word})` : name, name))
-    );
-    $("ai-model").hidden = false;
-    model.focus();
+  const modelBox = (name, word, checked) => {
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    const text = document.createElement("span");
+    Object.assign(box, { type: "radio", name: "model", value: name, checked });
+    text.textContent = word ? `${name} (${word})` : name;
+    label.append(box, " ", text);
+    return label;
   };
+  const load = async () => {
+    const provider = picked("provider").value;
+    const found = await post("/api/models", { provider, key: key.value }, $("load-models"));
+    // The visitor may have chosen another company in the meantime.
+    if (!found || picked("provider").value !== provider) return;
+    const word = $("ai-model").dataset.recommended;
+    const good = found.models.filter((name) => found.suggested.includes(name));
+    const rest = found.models.filter((name) => !found.suggested.includes(name));
+    models.replaceChildren(
+      ...[...good, ...rest].map((name, n) => modelBox(name, good.includes(name) && word, n === 0))
+    );
+    find.value = "";
+    find.hidden = found.models.length <= 12;
+    $("ai-model").hidden = false;
+  };
+  find.addEventListener("input", () => {
+    const wanted = find.value.trim().toLowerCase();
+    for (const label of models.children) label.hidden = !label.textContent.toLowerCase().includes(wanted);
+  });
   $("load-models").addEventListener("click", load);
+  key.addEventListener("paste", () => setTimeout(load));
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (provider.value && !model.value) return load();
+    const provider = picked("provider").value;
+    const model = picked("model")?.value;
+    if (provider && !model) return load();
     const started = await post(
       "/api/runs",
       {
         url: form.elements.url.value.trim(),
         languages: [...form.querySelectorAll("[name=languages]:checked")].map((box) => box.value),
         explore: form.elements.explore.checked,
-        ai: provider.value ? { provider: provider.value, key: key.value, model: model.value } : null,
+        ai: provider ? { provider, key: key.value, model } : null,
       },
       event.submitter
     );
     if (!started) return;
     key.value = "";
     location.href = `/${form.dataset.ui}/runs/${started.id}`;
+  });
+}
+
+for (const page of document.querySelectorAll("form[data-api]")) {
+  page.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(page));
+    const done = await post(page.dataset.api, { ...values, ui: page.dataset.ui }, event.submitter);
+    if (done) location.href = done.go;
   });
 }
 
@@ -100,6 +179,8 @@ if (site) {
 
 const progress = $("progress");
 if (progress) {
+  const move = (bar) => progress.style.setProperty("--done", bar.value / bar.max);
+  move(progress.querySelector("progress"));
   const look = async () => {
     try {
       const run = await (await fetch(`/api/runs/${progress.dataset.run}`)).json();
@@ -107,6 +188,7 @@ if (progress) {
       const bar = progress.querySelector("progress");
       bar.max = run.total || 1;
       bar.value = run.done;
+      move(bar);
       const text = run.total
         ? progress.dataset.text.replace("{done}", run.done).replace("{total}", run.total)
         : progress.dataset[run.status === "waiting" ? "waiting" : "looking"];
