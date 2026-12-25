@@ -28,7 +28,7 @@ One Docker image runs the pages, the API and the checks. It needs one Postgres d
    - Homepage URL: your address
    - Authorization callback URL: your address followed by `/auth/callback`
 5. Create a client secret there. In Vercel, add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-6. **Accounts with an email address.** On [Brevo](https://www.brevo.com), confirm a sender address and create an API key. In Vercel, set `BREVO_API_KEY` to the key and `MAIL_FROM` to the sender address. Vercel sends from changing addresses, so Brevo must not be set to block unknown IP addresses. If emails do not arrive, look for a line that starts with "Brevo refused an email" in Vercel's log.
+6. **Accounts with an email address.** On [Brevo](https://www.brevo.com), confirm a sender address and create an API key. In Vercel, set `BREVO_API_KEY` to the key and `MAIL_FROM` to the sender address. Vercel sends from changing addresses. The ones we have seen belong to its range `143.13.0.0/16`, so first try adding that under Security, Authorized IPs. If Brevo still refuses emails, its blocking of unknown IP addresses has to be turned off. If emails do not arrive, look for a line that starts with "Brevo refused an email" in Vercel's log.
 
 Changed variables work after the next deployment: open **Deployments** and choose **Redeploy**.
 

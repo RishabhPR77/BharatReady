@@ -40,6 +40,12 @@ def clean_email(text: str) -> str | None:
     return email if good and len(email) <= 254 else None
 
 
+def strong(password: str) -> bool:
+    """A capital letter, a small letter, a number and a special character. As in app.js."""
+    kinds = {unicodedata.category(letter) for letter in password}
+    return {"Lu", "Ll", "Nd"} <= kinds and any(kind[0] in "PS" for kind in kinds)
+
+
 def _digest(password: str, salt: bytes) -> bytes:
     # The same letters can be typed as different characters, for example in Hindi.
     text = unicodedata.normalize("NFKC", password).encode()

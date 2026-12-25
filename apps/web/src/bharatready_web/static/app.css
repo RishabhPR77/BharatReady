@@ -233,3 +233,10 @@ progress { appearance: none; height: 16px; border: 3px solid var(--night); borde
 /* The headline runs over the whole width, so nothing is empty above the sign. */
 .hero h1 { flex: 1 1 100%; max-width: none; margin: 0 }
 @media (min-width: 900px) { .hero { row-gap: 20px } .pitch { align-self: flex-start; padding-top: 22px } .hero h1 { font-size: clamp(56px, 7.4vw, 100px); line-height: 1.08 } html:not([lang=en]) .hero h1 { font-size: clamp(42px, 5.2vw, 70px); line-height: 1.35; text-wrap: balance } html:is([lang=ta], [lang=ml]) .hero h1 { font-size: clamp(36px, 4.2vw, 56px); line-height: 1.4 } }
+/* Accounts: what a password needs, ticked off while typing. */
+.rules { list-style: none; margin: 10px 0 18px; padding: 0; display: grid; gap: 6px; font-size: 16px } .rules li { position: relative; padding-left: 34px } .rules li::before, .match:not(:empty)::before { content: ""; display: inline-block; width: 22px; height: 22px; border: 2px solid var(--soft); border-radius: 50%; color: #fff; font: 700 14px/18px Arial, sans-serif; text-align: center } .rules li::before { position: absolute; left: 0; top: .1em } .rules .yes { color: var(--good); font-weight: 700 } .rules .yes::before, .match.yes:not(:empty)::before { content: "✓"; background: var(--good); border-color: var(--good) }
+.match { min-height: 28px; font-weight: 700; color: var(--bad) } .match::before { margin-right: 12px } .match:not(.yes, :empty)::before { content: "✕"; background: var(--bad); border-color: var(--bad) } .match.yes { color: var(--good) } .field.same { border-color: var(--good) } .field.same > .icon { background: var(--good); color: #fff }
+.note { max-width: none; padding: 14px 18px; font-weight: 700; background: #fff3c4; border-left: 8px solid var(--yellow); border-radius: 5px; overflow-wrap: anywhere } .note.good { background: #e0f3e6; border-color: var(--good) }
+.hero .join { color: var(--night); background: var(--yellow); border-color: var(--night) } @media (max-width: 900px) { nav .join { display: none } }
+/* Edge has an eye of its own, but every browser gets ours. */
+input::-ms-reveal { display: none }

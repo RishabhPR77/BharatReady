@@ -109,6 +109,13 @@ class Reset(Code):
     again: str = Field(max_length=1000, repr=False)
 
 
+class Change(BaseModel):
+    ui: str = Field(max_length=5)
+    key: str = Field(max_length=100, repr=False)
+    password: str = Field(max_length=1000, repr=False)
+    again: str = Field(max_length=1000, repr=False)
+
+
 class Again(BaseModel):
     ui: str = Field(max_length=5)
 
@@ -411,6 +418,12 @@ def create_app(settings: Settings) -> FastAPI:
         )
         return page(ui, "sites.html", user, path="sites", sites=found, proof=proof(user["id"]))
 
+    @app.get("/{ui}/account")
+    async def my_account(ui: Ui, user: Visitor) -> Response:
+        if not user:
+            return RedirectResponse(f"/{ui}/", 302)
+        return page(ui, "me.html", user, path="account")
+
     # --- Sign-in -------------------------------------------------------------------
 
     @app.get("/login")
@@ -450,11 +463,18 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/{ui}/{name}")
     async def account_page(request: Request, ui: Ui, name: str, user: Visitor) -> Response:
         """Sign in, register, and the two pages that ask for the code from the email."""
-        if name not in ("sign-in", "register", "forgot", "confirm", "reset"):
+        if name not in ("sign-in", "register", "forgot", "confirm", "reset", "change"):
             raise HTTPException(404)
-        if user or not (settings.can_mail or (settings.github_id and name == "sign-in")):
+        if name == "change" and settings.can_mail:
+            pass  # Its link also works for somebody who is signed in, or on another device.
+        elif user or not (settings.can_mail or (settings.github_id and name == "sign-in")):
             return RedirectResponse(f"/{ui}/", 302)
-        email = ""
+        email, note = "", ""
+        if name in ("sign-in", "register") and (about := request.session.get("about")):
+            # They came here because this address has an account already, or has none yet.
+            if about[0] == name:
+                email, note = about[1], "known_account" if name == "sign-in" else "no_account"
+            del request.session["about"]
         if name in ("confirm", "reset"):
             email = await request.app.state.pool.fetchval(
                 "SELECT email FROM codes WHERE id = $1 AND page = $2 AND expires_at > now()",
@@ -464,8 +484,9 @@ def create_app(settings: Settings) -> FastAPI:
                 return RedirectResponse(
                     f"/{ui}/{'register' if name == 'confirm' else 'forgot'}", 302
                 )
-        return page(ui, "account.html", None, path=name, email=email, minutes=accounts.MINUTES,
-                    shortest=accounts.SHORTEST, longest=accounts.LONGEST)  # fmt: skip
+        return page(ui, "account.html", user, path=name, email=email, note=note,
+                    minutes=accounts.MINUTES, shortest=accounts.SHORTEST,
+                    longest=accounts.LONGEST)  # fmt: skip
 
     def says(ui: str, key: str, status: int = 400, **values: object) -> Problem:
         return Problem(view.translator(ui if ui in view.UI else "en")(key, **values), status)
@@ -477,11 +498,13 @@ def create_app(settings: Settings) -> FastAPI:
             return email
         raise says(wanted.ui, "bad_email")
 
-    async def new_password(wanted: Register | Reset, email: str) -> str:
+    async def new_password(wanted: Register | Reset | Change, email: str) -> str:
         if not accounts.SHORTEST <= len(wanted.password) <= accounts.LONGEST:
             raise says(wanted.ui, "bad_password", shortest=accounts.SHORTEST,
                        longest=accounts.LONGEST)  # fmt: skip
-        if wanted.password.lower() == email or len(set(wanted.password)) < 4:
+        if not accounts.strong(wanted.password):
+            raise says(wanted.ui, "password_rules")
+        if wanted.password.lower() == email:
             raise says(wanted.ui, "weak_password")
         if wanted.password != wanted.again:
             raise says(wanted.ui, "not_the_same")
@@ -496,54 +519,46 @@ def create_app(settings: Settings) -> FastAPI:
             mails_from.check(visitor_ip)
         all_mails.check(0)
 
-    async def mail_code(ui: str, kind: str, where: str, email: str, code: str) -> None:
-        t = view.translator(ui if ui in view.UI else "en")
-        if kind == "nothing" and where == "reset":
-            return  # Nobody has this account, so there is nobody to write to.
-        home = f"{settings.base_url}/{ui}/"
-        rest: list[str] = []
-        if kind == "nothing":
-            subject, first = t("mail_known_subject"), t("mail_known")
-            values = {"heading": subject, "link": f"{home}sign-in", "button": t("enter")}
-            text = f"{first}\n\n{home}sign-in"
-        else:
-            subject, first = t("mail_subject", code=code), t("mail_use")
-            rest = [t("mail_expires", minutes=accounts.MINUTES), t("mail_ignore")]
-            values = {"heading": t("mail_heading"), "code": code}
+    async def mail(ui: str, to: str, code: str = "", link: str = "") -> None:
+        """An email with a code to type, or with a link to a page for a new password."""
+        t = view.translator(ui)
+        minutes = accounts.MINUTES
+        if code:
+            subject, heading = t("mail_subject", code=code), t("mail_heading")
+            first, rest = t("mail_use"), [t("mail_expires", minutes=minutes), t("mail_ignore")]
             text = "\n\n".join([t("mail_code", code=code), first, *rest])
+        else:
+            subject = heading = t("mail_change_subject")
+            first, rest = t("mail_change"), [t("mail_link", minutes=minutes), t("mail_ignore")]
+            text = "\n\n".join([first, link, *rest])
         html = pages.get_template("mail.html").render(
-            {"code": "", **values}, ui=ui, subject=subject, first=first, rest=rest, home=home,
+            ui=ui, subject=subject, heading=heading, first=first, rest=rest, code=code, link=link,
+            button=t("reset_title"), home=f"{settings.base_url}/{ui}/",
             sign=view.SIGNS["hi" if ui == "en" else ui],
         )  # fmt: skip
-        await accounts.send(settings, email, subject, text, html)
+        try:
+            await accounts.send(settings, to, subject, text, html)
+        except accounts.MailError:
+            raise says(ui, "mail_failed", 502) from None
 
-    waiting_mails: set[asyncio.Task[None]] = set()
+    async def remember(
+        pool: Any, request_id: str, kind: str, where: str, email: str, password: str | None,
+        code: str,
+    ) -> None:  # fmt: skip
+        await pool.execute(
+            """INSERT INTO codes (id, kind, page, email, password, code, expires_at)
+               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7))""",
+            request_id, kind, where, email, password, code, accounts.MINUTES,
+        )  # fmt: skip
 
     async def ask_code(
         request: Request, ui: str, kind: str, where: str, email: str, password: str | None = None
     ) -> dict[str, str]:
         ui = ui if ui in view.UI else "en"
         request_id, code = secrets.token_urlsafe(24), accounts.new_code()
-        await request.app.state.pool.execute(
-            """INSERT INTO codes (id, kind, page, email, password, code, expires_at)
-               VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(mins => $7))""",
-            request_id, kind, where, email, password,
-            accounts.seal(settings, request_id, code), accounts.MINUTES,
-        )  # fmt: skip
-        if where == "reset":
-            # Not waited for: the time would show whether the account exists.
-            async def quietly() -> None:
-                with suppress(accounts.MailError):
-                    await mail_code(ui, kind, where, email, code)
-
-            task = asyncio.create_task(quietly())
-            waiting_mails.add(task)
-            task.add_done_callback(waiting_mails.discard)
-        else:
-            try:
-                await mail_code(ui, kind, where, email, code)
-            except accounts.MailError:
-                raise says(ui, "mail_failed", 502) from None
+        sealed = accounts.seal(settings, request_id, code)
+        await remember(request.app.state.pool, request_id, kind, where, email, password, sealed)
+        await mail(ui, email, code=code)
         request.session["code"] = request_id
         return {"go": f"/{ui}/{where}"}
 
@@ -558,7 +573,7 @@ def create_app(settings: Settings) -> FastAPI:
         if not row:
             raise says(wanted.ui, "code_over")
         made = accounts.seal(settings, request_id, re.sub(r"\s", "", wanted.code))
-        if row["kind"] == "nothing" or not hmac.compare_digest(made, row["code"]):
+        if not hmac.compare_digest(made, row["code"]):
             raise says(wanted.ui, "code_wrong")
         return row
 
@@ -572,18 +587,75 @@ def create_app(settings: Settings) -> FastAPI:
         email = address(wanted)
         password = await new_password(wanted, email)
         may_mail(request, email)
-        known = await request.app.state.pool.fetchval("SELECT 1 FROM users WHERE email = $1", email)
-        # The page looks the same either way. Only the owner of the address learns more.
-        kind = "nothing" if known else "register"
-        return await ask_code(request, wanted.ui, kind, "confirm", email, password)
+        if await has_account(request, email):
+            return elsewhere(request, wanted.ui, "sign-in", email)
+        return await ask_code(request, wanted.ui, "register", "confirm", email, password)
+
+    async def has_account(request: Request, email: str) -> bool:
+        return bool(
+            await request.app.state.pool.fetchval("SELECT 1 FROM users WHERE email = $1", email)
+        )
+
+    def elsewhere(request: Request, ui: str, name: str, email: str) -> dict[str, str]:
+        """To the page that fits this address. It explains why, with the address filled in.
+
+        This tells who has an account. That was chosen because it is what people expect. The
+        limits for emails also apply here, so nobody can try many addresses.
+        """
+        request.session["about"] = [name, email]
+        return {"go": f"/{ui if ui in view.UI else 'en'}/{name}"}
 
     @app.post("/api/forgot")
     async def forgot(request: Request) -> dict[str, str]:
         wanted = await fields(request, Forgot)
         email = address(wanted)
         may_mail(request, email)
-        known = await request.app.state.pool.fetchval("SELECT 1 FROM users WHERE email = $1", email)
-        return await ask_code(request, wanted.ui, "reset" if known else "nothing", "reset", email)
+        if not await has_account(request, email):
+            return elsewhere(request, wanted.ui, "register", email)
+        return await ask_code(request, wanted.ui, "reset", "reset", email)
+
+    @app.post("/api/password-link")
+    async def password_link(request: Request, user: Member) -> dict[str, str]:
+        """Emails the signed-in owner of an account a link to choose a new password."""
+        wanted = await fields(request, Again)
+        if not (settings.can_mail and user["email"]):
+            raise HTTPException(404)
+        may_mail(request, user["email"])
+        ui, key = wanted.ui if wanted.ui in view.UI else "en", secrets.token_urlsafe(24)
+        # Only the seal is stored. The key is behind a # so that no server log contains it.
+        sealed = accounts.seal(settings, "link", key)
+        await remember(
+            request.app.state.pool, sealed, "reset", "change", user["email"], None, ""
+        )  # fmt: skip
+        await mail(ui, user["email"], link=f"{settings.base_url}/{ui}/change#{key}")
+        t = view.translator(ui)
+        return {"text": t("change_sent", email=user["email"], minutes=accounts.MINUTES)}
+
+    @app.post("/api/change")
+    async def change_password(request: Request) -> dict[str, str]:
+        wanted = await fields(request, Change)
+        pool, sealed = request.app.state.pool, accounts.seal(settings, "link", wanted.key)
+        email = await pool.fetchval(
+            "SELECT email FROM codes WHERE id = $1 AND page = 'change' AND expires_at > now()",
+            sealed,
+        )
+        if not email:
+            raise says(wanted.ui, "link_over")
+        password = await new_password(wanted, email)
+        async with pool.acquire() as connection, connection.transaction():
+            # Every open link and code of this account ends here.
+            used = await connection.fetch("DELETE FROM codes WHERE email = $1 RETURNING id", email)
+            if sealed not in [row["id"] for row in used]:
+                raise says(wanted.ui, "link_over")
+            user = await connection.fetchval(
+                """UPDATE users SET password = $2, version = version + 1
+                   WHERE email = $1 RETURNING id""",
+                email, password,
+            )  # fmt: skip
+        if user is None:
+            raise says(wanted.ui, "link_over")
+        await enter(request, user)
+        return {"go": f"/{wanted.ui if wanted.ui in view.UI else 'en'}/account"}
 
     @app.post("/api/code-again")
     async def code_again(request: Request) -> dict[str, str]:

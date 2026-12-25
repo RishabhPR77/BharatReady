@@ -69,7 +69,11 @@ for (const button of document.querySelectorAll("[data-post]")) {
     const done = await post(button.dataset.post, body, button);
     if (!done) return;
     const ui = document.documentElement.lang;
-    if (done.go) location.href = done.go.replace("/en/", `/${ui}/`);
+    const into = $(button.dataset.into);
+    if (into) {
+      into.textContent = done.text;
+      into.hidden = false;
+    } else if (done.go) location.href = done.go.replace("/en/", `/${ui}/`);
     else location.reload();
   });
 }
@@ -219,6 +223,42 @@ for (const page of document.querySelectorAll("form[data-api]")) {
     const done = await post(page.dataset.api, { ...values, ui: page.dataset.ui }, event.submitter);
     if (done) location.href = done.go;
   });
+}
+
+// The same rules as in accounts.py. The server decides, this only shows it while typing.
+const rules = $("password-help");
+if (rules) {
+  const [password, again, match] = [$("password"), $("again"), $("match")];
+  const tests = {
+    length: (text) => [...text].length >= Number(rules.dataset.least),
+    upper: (text) => /\p{Lu}/u.test(text),
+    lower: (text) => /\p{Ll}/u.test(text),
+    number: (text) => /\p{Nd}/u.test(text),
+    special: (text) => /[\p{P}\p{S}]/u.test(text),
+  };
+  const look = () => {
+    for (const rule of rules.children) {
+      rule.classList.toggle("yes", tests[rule.dataset.rule](password.value));
+    }
+    // The browser also uses this: it colours the field and stops the form with this text.
+    const good = !rules.querySelector("li:not(.yes)");
+    password.setCustomValidity(good ? "" : rules.dataset.needs);
+    const same = again.value === password.value;
+    again.setCustomValidity(same ? "" : match.dataset.no);
+    const said = again.value ? match.dataset[same ? "yes" : "no"] : "";
+    if (match.textContent !== said) match.textContent = said;
+    match.classList.toggle("yes", same);
+    again.parentElement.classList.toggle("same", Boolean(again.value) && same);
+  };
+  password.addEventListener("input", look);
+  again.addEventListener("input", look);
+  look();
+}
+
+// The key of a link from an email. It is behind the #, so no server log contains it.
+if ($("key")) {
+  $("key").value = location.hash.slice(1);
+  for (const link of document.querySelectorAll(".tongues a")) link.hash = location.hash;
 }
 
 const site = $("confirm-site");

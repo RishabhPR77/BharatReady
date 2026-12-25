@@ -425,7 +425,7 @@ async def test_sign_in(site: Site) -> None:
     assert (await signed.get("/en/runs")).status_code == 302
 
 
-PASSWORD = "नमस्ते tall mango 7"
+PASSWORD = "नमस्ते Tall mango 7!"
 
 
 async def register(client: httpx2.AsyncClient, email: str, password: str = PASSWORD) -> Any:
@@ -475,39 +475,88 @@ async def test_an_account_with_an_email_address(site: Site) -> None:
 @needs_database
 @pytest.mark.parametrize("ui", ["en", "ta"])
 async def test_the_emails(site: Site, ui: str) -> None:
-    client = await site.visitor()
-    text = view.translator(ui)
-    for heading in ("mail_heading", "mail_known_subject"):
-        form = {"ui": ui, "email": f"{ui}@example.in", "password": PASSWORD, "again": PASSWORD}
-        assert (await client.post("/api/register", json=form)).status_code == 200
-        mail = Brevo.mails[-1]
-        assert f'<html lang="{ui}">' in mail["htmlContent"] and text(heading) in mail["htmlContent"]
-        if heading == "mail_heading":
-            code = last_code(f"{ui}@example.in")
-            assert f">{code}</td>" in mail["htmlContent"]
-            await client.post("/api/confirm", json={"ui": ui, "code": code})
-            await client.post("/api/sign-out", json={})
-        else:
-            assert f"/{ui}/sign-in" in mail["textContent"] and "/sign-in" in mail["htmlContent"]
+    client, text = await site.visitor(), view.translator(ui)
+    form = {"ui": ui, "email": f"{ui}@example.in", "password": PASSWORD, "again": PASSWORD}
+    assert (await client.post("/api/register", json=form)).status_code == 200
+    mail = Brevo.mails[-1]
+    assert f'<html lang="{ui}">' in mail["htmlContent"]
+    assert text("mail_heading") in mail["htmlContent"]
+    code = last_code(f"{ui}@example.in")
+    assert f">{code}</td>" in mail["htmlContent"]
+    await client.post("/api/confirm", json={"ui": ui, "code": code})
+    # The link to change the password.
+    answer = (await client.post("/api/password-link", json={"ui": ui})).json()
+    assert f"{ui}@example.in" in answer["text"]
+    mail = Brevo.mails[-1]
+    assert mail["subject"] == text("mail_change_subject")
+    assert f"/{ui}/change#" in mail["textContent"] and f"/{ui}/change#" in mail["htmlContent"]
 
 
 @needs_database
-async def test_registering_shows_nobody_who_has_an_account(site: Site) -> None:
+async def test_people_are_sent_to_the_page_they_need(site: Site) -> None:
     first = await site.visitor()
     await register(first, "ravi@example.in")
     await first.post("/api/confirm", json={"ui": "en", "code": last_code("ravi@example.in")})
-    stranger = await site.visitor()
-    known = await register(stranger, "ravi@example.in", "stranger password")
-    assert known.json() == {"go": "/en/confirm"}
-    assert "already" in Brevo.mails[-1]["subject"]
-    answer = await stranger.post("/api/confirm", json={"ui": "en", "code": "123456"})
-    assert answer.json() == {"error": "This code is not right."}
-    # Asking for a new password looks the same for everyone, but only owners get an email.
-    sent = len(Brevo.mails)
-    answer = await stranger.post("/api/forgot", json={"ui": "en", "email": "nobody@example.in"})
-    assert answer.json() == {"go": "/en/reset"}
-    await asyncio.sleep(0.3)
+    # Registered already: to the sign-in page, with the address filled in and no email.
+    other, sent = await site.visitor(), len(Brevo.mails)
+    assert (await register(other, "Ravi@example.in")).json() == {"go": "/en/sign-in"}
+    page = (await other.get("/en/sign-in")).text
+    assert "already has an account" in page and 'value="ravi@example.in"' in page
+    assert "already has an account" not in (await other.get("/en/sign-in")).text  # Only once.
+    # No account yet: to the page that creates one.
+    answer = await other.post("/api/forgot", json={"ui": "hi", "email": "nobody@example.in"})
+    assert answer.json() == {"go": "/hi/register"}
+    page = (await other.get("/hi/register")).text
+    assert view.STRINGS["hi"]["no_account"] in page and 'value="nobody@example.in"' in page
     assert len(Brevo.mails) == sent
+    # Trying many addresses does not work.
+    for _ in range(4):
+        last = await register(other, "ravi@example.in")
+    assert last.status_code == 429
+
+
+@needs_database
+async def test_changing_the_password_with_a_link(site: Site) -> None:
+    owner, phone = await site.visitor(), await site.visitor()
+    await register(owner, "tara@example.in")
+    await owner.post("/api/confirm", json={"ui": "en", "code": last_code("tara@example.in")})
+    account = (await owner.get("/en/account")).text
+    assert "tara@example.in" in account and "/api/password-link" in account
+
+    async def link() -> str:
+        assert (await owner.post("/api/password-link", json={"ui": "en"})).status_code == 200
+        return re.search(r"/en/change#([\w-]+)", Brevo.mails[-1]["textContent"])[1]  # type: ignore[index]
+
+    async def change(key: str, password: str, again: str | None = None) -> httpx2.Response:
+        return await phone.post(
+            "/api/change",
+            json={"ui": "en", "key": key, "password": password, "again": again or password},
+        )
+
+    old, key = await link(), await link()
+    assert key not in str([dict(r) for r in await site.pool.fetch("SELECT * FROM codes")])
+    assert (await phone.get("/en/change")).status_code == 200
+    # Mistakes do not use the link up.
+    assert "capital" in (await change(key, "all small letters 1!")).json()["error"]
+    assert "not the same" in (await change(key, "Quite new 1!", "Quite new 2!")).json()["error"]
+    assert "no longer" in (await change("guess", "Quite new 1!")).json()["error"]
+    assert (await change(key, "Quite new 1!")).json() == {"go": "/en/account"}
+    # Signed in here, signed out everywhere else, and no link works again.
+    assert (await phone.get("/en/account")).status_code == 200
+    assert (await owner.get("/en/account")).status_code == 302
+    for used in (key, old):
+        assert "no longer" in (await change(used, "Another one 1!")).json()["error"]
+    # Too late.
+    owner = phone
+    late = await link()
+    await site.pool.execute("UPDATE codes SET expires_at = now() - interval '1 minute'")
+    assert (await change(late, "Another one 1!")).status_code == 400
+    # GitHub keeps the password of its own people, and strangers cannot ask for a link.
+    member = await site.visitor(7)
+    assert "/api/password-link" not in (await member.get("/en/account")).text
+    assert (await member.post("/api/password-link", json={"ui": "en"})).status_code == 404
+    stranger = await site.visitor()
+    assert (await stranger.post("/api/password-link", json={"ui": "en"})).status_code == 401
 
 
 @needs_database
@@ -539,8 +588,8 @@ async def test_a_new_password_ends_old_sign_ins(site: Site) -> None:
     client = await site.visitor()
     await client.post("/api/forgot", json={"ui": "en", "email": "devi@example.in"})
     await asyncio.sleep(0.5)
-    fields = {"ui": "en", "code": last_code("devi@example.in"), "password": "a brand new one"}
-    answer = await client.post("/api/reset", json=fields | {"again": "a brand new on"})
+    fields = {"ui": "en", "code": last_code("devi@example.in"), "password": "A brand new 1!"}
+    answer = await client.post("/api/reset", json=fields | {"again": "A brand new 1"})
     assert answer.json() == {"error": "The two passwords are not the same."}
     assert (
         await client.post("/api/reset", json=fields | {"again": fields["password"]})
@@ -560,7 +609,10 @@ async def test_registering_with_mistakes(site: Site) -> None:
             "error": "Please check the email address."
         }
     assert "10 to 128" in (await register(client, "a@example.in", "short")).json()["error"]
-    assert "guess" in (await register(client, "a@example.in", "a" * 12)).json()["error"]
+    for missing in ("tall mango 7!", "TALL MANGO 7!", "Tall mango !!", "Tall mango 77"):
+        assert "capital" in (await register(client, "a@example.in", missing)).json()["error"]
+    same = await register(client, "asha1@example.in", "Asha1@Example.in")
+    assert "guess" in same.json()["error"]
     answer = await register(client, "broken@example.in")
     assert answer.status_code == 502 and "could not be sent" in answer.json()["error"]
     foreign = await client.post("/api/sign-in", json={}, headers={"origin": "https://evil.in"})
@@ -1064,8 +1116,16 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.get_by_role("link", name="Check my website").click()
         await page.get_by_role("link", name="Create an account").click()
         await page.get_by_label("Email address").fill("asha@example.in")
+        # Every rule is ticked off while typing, and so is the repeated password.
+        ticked = page.locator("#password-help .yes")
+        await page.get_by_label("Password", exact=True).fill("tall mango")
+        assert await ticked.count() == 2
         await page.get_by_label("Password", exact=True).fill(PASSWORD)
+        assert await ticked.count() == 5
+        await page.get_by_label("Type the password again").fill(PASSWORD[:-1])
+        await page.get_by_text("do not match yet").wait_for()
         await page.get_by_label("Type the password again").fill(PASSWORD)
+        await page.get_by_text("The passwords match.").wait_for()
         await page.get_by_role("button", name="Create an account").click()
         await page.wait_for_url("**/en/confirm")
         await page.get_by_label("Code from the email").fill(last_code("asha@example.in"))
@@ -1084,6 +1144,18 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.wait_for_url("**/runs/*")
         await page.get_by_role("heading", name="Problems by language").wait_for(timeout=60_000)
         await page.get_by_text("Probably wrong").first.wait_for()
+
+        # A new password, with the link from the email.
+        await page.get_by_role("link", name="My account").click()
+        await page.get_by_role("button", name="Email me the link").click()
+        await page.get_by_text("We sent the link to asha@example.in").wait_for()
+        link = re.search(r"http\S+/en/change#\S+", Brevo.mails[-1]["textContent"])
+        assert link
+        await page.goto(link[0])
+        await page.get_by_label("New password").fill("Quite new 1!")
+        await page.get_by_label("Type the password again").fill("Quite new 1!")
+        await page.get_by_role("button", name="Save the new password").click()
+        await page.wait_for_url("**/en/account")
 
         await page.goto(f"{running}/hi/demo")
         # The way back stays on the screen, also at the end of the long example.

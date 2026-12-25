@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons_ %}
+{% block title %}{{ t("nav_account") }}{% endblock %}
+{% block sign %}>{{ t("nav_account") }}{% endblock %}
+{% block beside %}<p class="lead">{{ t("signed_in_as") }} <strong class="address" translate="no">{{ user["login"] }}</strong></p>
+<p><button class="quiet" data-post="/api/sign-out">{{ t("sign_out") }}</button></p>{% endblock %}
+{% block main %}
+<div class="desk">
+  <section>
+    <h2>{{ t("change_title") }}</h2>
+    {% if user["email"] and with_email %}<p>{{ t("change_text") }}</p>
+    <p><button class="go" data-post="/api/password-link" data-body='{"ui": "{{ ui }}"}' data-into="link-sent">{{ t("change_button") }}</button></p>
+    <p id="link-sent" class="note good" role="status" hidden></p>
+    {% else %}<p>{{ t("github_account") }}</p>{% endif %}
+  </section>
+  <section>
+    <h2>{{ t("account_delete") }}</h2>
+    <p>{{ t("account_sure") }}</p>
+    <p><button class="danger" data-post="/api/account/delete" data-sure="{{ t('account_sure') }}">{{ t("account_delete") }}</button></p>
+  </section>
+</div>
+{% endblock %}

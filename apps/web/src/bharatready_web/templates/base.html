@@ -20,9 +20,10 @@
     {% if user %}
     <a href="/{{ ui }}/runs"{% if path == "runs" %} aria-current="page"{% endif %}>{{ icons_.icon("list") }}<span>{{ t("nav_runs") }}</span></a>
     <a href="/{{ ui }}/sites"{% if path == "sites" %} aria-current="page"{% endif %}>{{ icons_.icon("site") }}<span>{{ t("nav_sites") }}</span></a>
-    <button class="link" data-post="/api/sign-out">{{ icons_.icon("out") }}<span>{{ t("sign_out") }}</span></button>
+    <a href="/{{ ui }}/account"{% if path == "account" %} aria-current="page"{% endif %}>{{ icons_.icon("user") }}<span>{{ t("nav_account") }}</span></a>
     {% elif can_sign_in %}
     <a href="/{{ ui }}/sign-in"{% if path == "sign-in" %} aria-current="page"{% endif %}>{{ icons_.icon("out") }}<span>{{ t("enter") }}</span></a>
+    {% if with_email %}<a class="join" href="/{{ ui }}/register"{% if path == "register" %} aria-current="page"{% endif %}>{{ icons_.icon("plus") }}<span>{{ t("register") }}</span></a>{% endif %}
     {% endif %}
     <details class="tongue"><summary aria-label="{{ t('language') }}: {{ native[ui] }}">{{ icons_.icon("site") }}<span translate="no">{{ native[ui] }}</span></summary>
       <div class="tongues" translate="no">{% for code, name in native.items() %}<a lang="{{ code }}" href="/{{ code }}/{{ path }}"{% if code == ui %} aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></details>

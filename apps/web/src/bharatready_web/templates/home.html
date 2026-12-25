@@ -9,7 +9,8 @@
       {% set lead = t("intro", count="*").split("*") %}<p class="lead">{{ lead[0] }}<b class="count">{{ languages|length }}</b>{{ lead[1] }}</p>
       <p class="actions">
         {% if user %}<a class="button go" href="#check">{{ t("check_mine") }}</a>
-        {% elif can_sign_in %}<a class="button go" href="/{{ ui }}/sign-in">{{ t("check_mine") }}</a>{% endif %}
+        {% elif can_sign_in %}<a class="button go" href="/{{ ui }}/sign-in">{{ t("check_mine") }}</a>{% if with_email %}
+        <a class="button join" href="/{{ ui }}/register">{{ t("register") }}</a>{% endif %}{% endif %}
         <a class="button {{ 'quiet' if user or can_sign_in }}" href="/{{ ui }}/demo">{{ t("see_example") }}</a>
       </p>
       {% if not user and not can_sign_in %}<p>{{ t("sign_in_off") }}</p>{% endif %}<p class="free">{{ t("free_note") }}</p>
@@ -154,6 +155,6 @@
   <li>{{ icons_.icon("lock") }}<h3>{{ t("data_2") }}</h3><p>{{ t("data_2_text", days=limits.keep_days) }}</p></li>
   <li>{{ icons_.icon("key") }}<h3>{{ t("data_3") }}</h3><p>{{ t("data_3_text") }}</p></li>
 </ul>
-{% if user %}<p class="leave"><button class="danger" data-post="/api/account/delete" data-sure="{{ t('account_sure') }}">{{ t("account_delete") }}</button></p>{% endif %}
+
 </div></div>
 {% endblock %}

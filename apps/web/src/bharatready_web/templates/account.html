@@ -1,16 +1,19 @@
 {% extends "base.html" %}
 {% import "icons.html" as icons_ %}
-{% set titles = {"sign-in": "enter", "register": "register", "forgot": "forgot", "confirm": "confirm_title", "reset": "reset_title"} %}
+{% set titles = {"sign-in": "enter", "register": "register", "forgot": "forgot", "confirm": "confirm_title", "reset": "reset_title", "change": "reset_title"} %}
 {% macro new_password() %}
-    <label for="password">{{ t("new_password" if path == "reset" else "password") }}</label>
-    <div class="field">{{ icons_.icon("lock") }}<input id="password" name="password" type="password" required minlength="{{ shortest }}" maxlength="{{ longest }}" autocomplete="new-password" aria-describedby="password-help"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
-    <p id="password-help" class="soft">{{ t("password_help", shortest=shortest) }}</p>
+    <label for="password">{{ t("password" if path == "register" else "new_password") }}</label>
+    <div class="field">{{ icons_.icon("lock") }}<input id="password" name="password" type="password" required maxlength="{{ longest }}" autocomplete="new-password" aria-describedby="password-help"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+    <ul id="password-help" class="rules" data-least="{{ shortest }}" data-needs="{{ t('password_rules') }}">
+      {% for rule, text in (("length", t("password_help", shortest=shortest)), ("upper", t("rule_upper")), ("lower", t("rule_lower")), ("number", t("rule_number")), ("special", t("rule_special"))) %}<li data-rule="{{ rule }}">{{ text }}</li>
+      {% endfor %}</ul>
     <label for="again">{{ t("password_again") }}</label>
-    <div class="field">{{ icons_.icon("lock") }}<input id="again" name="again" type="password" required maxlength="{{ longest }}" autocomplete="new-password"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+    <div class="field">{{ icons_.icon("lock") }}<input id="again" name="again" type="password" required maxlength="{{ longest }}" autocomplete="new-password" aria-describedby="match"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+    <p id="match" class="match" role="status" data-yes="{{ t('match_yes') }}" data-no="{{ t('match_no') }}"></p>
 {% endmacro %}
 {% block title %}{{ t(titles[path]) }}{% endblock %}
 {% block sign %}>{{ t(titles[path]) }}{% endblock %}
-{% block beside %}<p class="lead">{% if path in ("confirm", "reset") %}{{ t("code_sent", minutes=minutes) }} <strong class="address" translate="no">{{ email }}</strong>{% elif path == "forgot" %}{{ t("forgot_text") }}{% else %}{{ t("account_why") }}{% endif %}</p>{% endblock %}
+{% block beside %}<p class="lead">{% if path in ("confirm", "reset") %}{{ t("code_sent", minutes=minutes) }} <strong class="address" translate="no">{{ email }}</strong>{% elif path == "change" %}{{ t("change_page") }}{% elif path == "forgot" %}{{ t("forgot_text") }}{% else %}{{ t("account_why") }}{% endif %}</p>{% endblock %}
 {% block main %}
 <div class="desk">
   <section>
@@ -19,10 +22,12 @@
     {% if with_email %}<p class="or"><span>{{ t("or") }}</span></p>{% endif %}
   {% endif %}
   {% if with_email %}
+  {% if note %}<p class="note" role="status">{{ t(note) }}</p>{% endif %}
   <form data-api="/api/{{ path }}" data-ui="{{ ui }}">
+  {% if path == "change" %}<input type="hidden" name="key" id="key">{% endif %}
   {% if path in ("sign-in", "register", "forgot") %}
     <label for="email">{{ t("email") }}</label>
-    <div class="field">{{ icons_.icon("mail") }}<input id="email" name="email" type="email" required maxlength="254" autocomplete="email"></div>
+    <div class="field">{{ icons_.icon("mail") }}<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="{{ email }}"></div>
   {% endif %}
   {% if path in ("confirm", "reset") %}
     <label for="code">{{ t("code") }}</label>
@@ -31,8 +36,8 @@
   {% if path == "sign-in" %}
     <label for="password">{{ t("password") }}</label>
     <div class="field">{{ icons_.icon("lock") }}<input id="password" name="password" type="password" required maxlength="{{ longest }}" autocomplete="current-password"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
-  {% elif path in ("register", "reset") %}{{ new_password() }}{% endif %}
-    <button class="go">{{ t({"sign-in": "enter", "register": "register", "forgot": "send_code", "confirm": "confirm_button", "reset": "reset_button"}[path]) }}</button>
+  {% elif path in ("register", "reset", "change") %}{{ new_password() }}{% endif %}
+    <button class="go">{{ t({"sign-in": "enter", "register": "register", "forgot": "send_code", "confirm": "confirm_button", "reset": "reset_button", "change": "reset_button"}[path]) }}</button>
   </form>
   {% if path == "sign-in" %}<p class="lost"><a href="/{{ ui }}/forgot">{{ icons_.icon("key") }}<span>{{ t("forgot") }}</span></a></p>{% endif %}
   {% if path in ("confirm", "reset") %}<p>{{ t("no_code") }}</p><p><button type="button" class="quiet" data-post="/api/code-again" data-body='{"ui": "{{ ui }}"}'>{{ t("code_again") }}</button></p>{% endif %}
