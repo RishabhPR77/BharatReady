@@ -30,6 +30,7 @@ from bharatready_web.guard import BROWSER_ARGS, GuardProxy, NotAllowed, public_i
 from bharatready_web.worker import AiChoice, Worker
 from cryptography.hazmat.primitives.asymmetric import rsa
 from demo_shop.server import serve
+from jinja2 import Environment, PackageLoader, StrictUndefined
 
 SERVER = os.environ.get("TEST_DATABASE_URL", "")
 needs_database = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL is not set")
@@ -1304,6 +1305,24 @@ async def test_bharatready_checks_its_own_website(running: str) -> None:
     assert report.pages_checked >= 5 * len(view.UI) and not report.errors
     found = {f"{i.lang} {i.kind}: {i.text} ({i.detail})" for i in report.translation_issues()}
     assert not found, "\n".join(sorted(found)[:20])
+
+
+def test_problems_that_english_also_has_are_not_counted() -> None:
+    board = Environment(
+        loader=PackageLoader("bharatready_web"), autoescape=True, undefined=StrictUndefined
+    ).get_template("board.html")
+    _, report = view.demo()
+
+    def shown() -> str:
+        return board.render(
+            report=report, scores=report.scores(), native=view.NATIVE, t=view.translator("en"),
+            states={lang: view.state(report, lang) for lang in report.languages},
+        )  # fmt: skip
+
+    assert "Serious problems to fix" in shown()
+    for issue in report.issues:
+        issue.also_in_source = True
+    assert "Serious problems to fix" not in shown()
 
 
 def test_the_example_is_complete() -> None:
