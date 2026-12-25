@@ -164,8 +164,8 @@ def check(
     shorten: Annotated[
         str | None,
         typer.Option(
-            help="With --fix, also suggest shorter wording with this model: a folder, or its name "
-            "on Hugging Face. Hindi, Tamil and Bengali. Runs on this computer."
+            help="Experiment, often wrong: with --fix, also suggest shorter wording with this "
+            "model, a folder or a name on Hugging Face. Hindi, Tamil and Bengali."
         ),
     ] = None,
     fix: Annotated[

@@ -144,7 +144,7 @@ Each phase ends with something that works and can be shown. We do not start the 
 | 3 | Partly built: number, "not", glossary and LaBSE checks, glossary search, translation files, Bengali in the demo shop, and [published scores](BENCHMARK.md#meaning). Back-translation with IndicTrans2 is included. Still to do: the judge for unclear cases, native-speaker review |
 | 4 | Built: explorer, sign-in by the user, proven repairs, source links and patches. [Scores](BENCHMARK.md#repairs). Users bring their own AI key for 11 providers, for a second opinion and shorter wording. Not scored on a real model yet. LangGraph and tracing were left out: the AI answers single questions and makes no decisions, so there is nothing for them to manage |
 | 5 | Built: website with sign-in, live progress, language grid, before/after slider, trends, scores, own AI key, confirmed sites, public example, resuming after a crash, backup and restore. English and 12 Indian languages, checked by BharatReady itself. [How to deploy](DEPLOY.md). Live at [bharatready.vercel.app](https://bharatready.vercel.app) |
-| 6 | Partly built: the [MCP server](MCP.md) works with a real MCP client. The [shortening model](BENCHMARK.md#shorter-wording) is ready to train, but not trained or scored yet |
+| 6 | Done. The [MCP server](MCP.md) works with a real MCP client. Our [shortening model](BENCHMARK.md#shorter-wording) was trained and compared: it is not good enough to recommend, so it stays an experiment |
 | 7 | Partly built: [real software was checked](CASE_STUDY.md), with an [architecture write-up](ARCHITECTURE.md). Still to do: a demo video, reporting the finds to the projects, publishing the dataset |
 
 ### Phase 0: Foundation and risk tests

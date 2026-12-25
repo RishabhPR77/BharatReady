@@ -104,12 +104,28 @@ Run it with `uv run bharatready-meaning-bench --search`, and the meaning scores 
 
 ## Shorter wording
 
-**Not trained or scored yet.** `--shorten` is meant for text that no style change can fit. The model starts from [IndicBART](https://huggingface.co/ai4bharat/IndicBARTSS) (MIT licence).
+**Result: our model is not good enough to recommend.** It wins on the automatic score, but too many of the answers that score accepts are wrong. `--shorten` stays an experiment that is off unless you ask for it, and we do not publish the model.
+
+`--shorten` is meant for text that no style change can fit. Our model starts from [IndicBART](https://huggingface.co/ai4bharat/IndicBARTSS) (MIT licence) and was trained for 120 minutes on a laptop processor.
+
+| | Before training | Our model | Gemma 4 E2B |
+|---|---|---|---|
+| **Software texts (180): accepted by the automatic score** | 0 | **105** | 81 |
+| of 36 accepted answers read by us, right | - | 24 | **35** |
+| **Demo shop (99): accepted by the automatic score** | 0 | **37** | 29 |
+| of those, right when read by us (all of them) | - | 18 | **29** |
+| Seconds for each text | 0.5 | **0.3** | 2.7 |
+
+- **How we read them:** in random order, without the name of the model. The reader was Claude, the AI that helped to build this project, not a native speaker, so take these two rows as an estimate.
+- **What goes wrong:** "Track order" became "plate order" in Tamil, "When will my order arrive?" became "When will I arrive?", and "Keeps water cool without electricity" became "cool without water" in Hindi. The meaning checks let these through, so they cannot make this model safe.
+- **"Before training" is a low bar:** IndicBART had only learned to repair damaged text, so it could not do this at all.
+- **What we would use:** a general model, with `--ai`. It is slower, but almost always right here.
+- **What might help:** a larger starting model and many more real pairs of long and short translations. The error was still falling slowly when the time was up.
 
 - **Training examples:** clean GNOME, KDE and Ubuntu translations that mean the same as the English according to LaBSE. Each one is marked short, medium or long for its English, so the model learns to write at a chosen length. Where people translated the same text differently, the pair also shows how to shorten one. Real pairs like that are rare, about 1,100. Lines with addresses, code or translators' names are dropped. The texts come from [OPUS](https://opus.nlpl.eu) and are not kept in this repository.
 - **No leaks:** the English text alone decides whether an example is for training or for the test. Texts of the demo shop and of our other benchmarks are never trained on.
 - **Compared with:** the same model before training, and Gemma 4 E2B, a general model about ten times the size.
-- **What counts as good:** at least 15% shorter, passes the plain checks, and still means the same when IndicTrans2 translates it back to English. That judge also makes mistakes, so a native speaker should look at a sample.
+- **What the automatic score accepts:** at least 15% shorter, passes the plain checks, and still means the same when IndicTrans2 translates it back to English. That judge makes mistakes too, as the table shows.
 
 This makes everything, in several hours on a laptop with its charger plugged in. If it is interrupted, the same command goes on with the next unfinished step:
 
