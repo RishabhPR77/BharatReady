@@ -145,7 +145,7 @@ Each phase ends with something that works and can be shown. We do not start the 
 | 4 | Built: explorer, sign-in by the user, proven repairs, source links and patches. [Scores](BENCHMARK.md#repairs). Users bring their own AI key for 11 providers, for a second opinion and shorter wording. Not scored on a real model yet. LangGraph and tracing were left out: the AI answers single questions and makes no decisions, so there is nothing for them to manage |
 | 5 | Built: website with sign-in, live progress, language grid, before/after slider, trends, scores, own AI key, confirmed sites, public example, resuming after a crash, backup and restore. English and 12 Indian languages, checked by BharatReady itself. [How to deploy](DEPLOY.md). Live at [bharatready.vercel.app](https://bharatready.vercel.app) |
 | 6 | Done. The [MCP server](MCP.md) works with a real MCP client. Our [shortening model](BENCHMARK.md#shorter-wording) was trained and compared: it is not good enough to recommend, so it stays an experiment |
-| 7 | Partly built: [real software was checked](CASE_STUDY.md), with an [architecture write-up](ARCHITECTURE.md). Still to do: a demo video, reporting the finds to the projects, publishing the dataset |
+| 7 | Partly built: [real software was checked](CASE_STUDY.md), with an [architecture write-up](ARCHITECTURE.md). The website shows a check step by step instead of a video. The [dataset](../evals/data/README.md) is in this repository. Still open, because people have to do it: sending the reports to Django, and the [native-speaker review](REVIEW.md) |
 
 ### Phase 0: Foundation and risk tests
 - Git repo, `uv` workspace, linting, tests, CI, pinned Docker image with Noto fonts. (`pnpm` joins in Phase 5 with the dashboard.)
@@ -204,7 +204,7 @@ The guide leaves this to its last phase. Moving it earlier gives you something r
 
 ### Phase 7: Proof and launch
 - Test on real open-source apps with Indian-language support, and report confirmed bugs upstream.
-- Publish the benchmark dataset, a case study, a 2-minute demo video and an architecture write-up.
+- Publish the benchmark dataset, a case study, a step-by-step demo on the website and an architecture write-up.
 - **Exit:** real-site precision is published next to the planted-bug score.
 
 ## 6. Production checklist

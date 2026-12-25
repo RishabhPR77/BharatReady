@@ -1,10 +1,14 @@
+<img src="apps/web/src/bharatready_web/static/logo.png" alt="" width="96">
+
 # BharatReady
+
+**Try it: [bharatready.vercel.app](https://bharatready.vercel.app)** (the start page shows a check step by step, without an account)
 
 Finds the bugs that appear when a website is shown in Indian languages: cut-off Tamil buttons, Hindi vowel signs shaved off by tight line spacing, English left untranslated, and prices like ₹123,456 instead of ₹1,23,456.
 
 It opens your site in a real browser at phone size, measures every piece of text, and writes a report with screenshots.
 
-**Status:** early development. The checker and the GitHub Action are built. Translation-meaning checks and tested fixes come next; see the [plan](docs/PLAN.md).
+**Status:** the checker, the GitHub Action, the hosted website and the MCP server work. What is left is in the [plan](docs/PLAN.md).
 
 ## What it checks
 

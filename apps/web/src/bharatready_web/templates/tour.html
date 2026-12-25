@@ -1,0 +1,61 @@
+{# The demo: the real pages of this website with the real example report, moved by app.js.
+   Nothing in the window can be clicked, so it is hidden from keyboards and screen readers. #}
+{% import "icons.html" as icons_ %}
+{% set icons = {"breaks": "✕", "warning": "!", "needs_review": "?"} %}
+{% set stations = (("enter", "account_why"), ("how_1", "permission"), ("languages", "how_1_text"), ("how_2", "how_2_text"), ("how_4", "how_4_text"), ("how_3", "how_3_text")) %}
+<div class="band yellow" id="how"><div class="inside">
+<div class="tour-head"><h2 id="tour-title">{{ t("how_title") }}</h2><button type="button" id="tour-button" data-pause="{{ t('pause') }}" data-play="{{ t('play') }}" aria-label="{{ t('play') }}">▶</button></div>
+<div class="tour" id="tour">
+  <div class="window" inert aria-hidden="true">
+    <div class="chrome" translate="no"><i></i><i></i><i></i><span lang="en">bharatready.vercel.app/{{ ui }}/<b id="tour-path">sign-in</b></span></div>
+    <div class="view">
+      <div class="scene page now" data-path="sign-in">
+        <div class="desk"><section>
+          <span class="button google">{{ icons_.google() }}<span>{{ t("google") }}</span></span>
+          <span class="button github">{{ icons_.github() }}<span>{{ t("sign_in") }}</span></span>
+          <p class="or"><span>{{ t("or") }}</span></p>
+          <p class="label">{{ t("email") }}</p><div class="field">{{ icons_.icon("mail") }}<span class="typed"></span></div>
+          <p class="label">{{ t("password") }}</p><div class="field">{{ icons_.icon("lock") }}<span class="typed"></span></div>
+          <span class="button go">{{ t("enter") }}</span>
+        </section><section class="board"><ul class="reasons">
+          <li>{{ icons_.icon("site") }}<span>{{ t("reason_1") }}</span></li>
+          <li>{{ icons_.icon("report") }}<span>{{ t("reason_2") }}</span></li>
+          <li>{{ icons_.icon("lock") }}<span>{{ t("reason_3") }}</span></li>
+        </ul></section></div>
+      </div>
+      <div class="scene" data-path="#check">
+        <div class="ticket-form"><div class="counter">
+          <div class="part one"><label>{{ t("address") }}</label>
+            <div class="field">{{ icons_.icon("site") }}<span class="typed" id="tour-url" data-text="{{ report.url }}" lang="en" translate="no"></span></div>
+            <p class="soft" translate="no">{{ t("address_help") }}</p></div>
+          <fieldset class="part two"><legend>{{ t("languages") }}</legend><div class="choices">
+            {% for code in languages %}<label translate="no"><input type="checkbox" value="{{ code }}"> <span lang="{{ code }}">{{ native[code] }}</span></label>{% endfor %}
+          </div></fieldset>
+        </div><div class="stub">
+          <h3>{{ t("ticket_title") }}</h3>
+          <p class="journey"><span lang="en" translate="no">English</span><span class="chosen" translate="no">{% for code in report.languages %}<b lang="{{ code }}" hidden>{{ native[code] }}</b>{% endfor %}</span></p>
+          <p class="small">{{ t("permission") }}</p>
+          <span class="button go" id="tour-start">{{ t("start") }}</span>
+        </div></div>
+      </div>
+      <div class="scene page" data-path="runs">
+        <section class="ride" id="tour-ride"><p class="progress-text" data-text="{{ t('progress') }}" data-total="{{ report.pages_checked }}">{{ t("progress_start") }}</p>
+          <div class="track"><div class="engine"><i></i><i></i><i></i></div></div>
+          <progress max="{{ report.pages_checked }}" value="0"></progress>
+          <p class="soft">{{ t("progress_stay") }}</p></section>
+      </div>
+      <div class="scene page" data-path="demo"><div class="overview">
+        <section class="board">{% include "board.html" %}</section>
+        <section><h2>{{ t("grid_title") }}</h2>{% include "grid.html" %}</section>
+      </div></div>
+      <div class="scene page" data-path="demo">
+        {% for i in report.issues if i.kind == "clipped" %}{% set kind = i.kind %}{% include "ticket.html" %}{% endfor %}
+      </div>
+    </div>
+    <svg class="hand" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z"/></svg>
+  </div>
+  <div class="said">{% for title, text in stations %}<p{% if loop.first %} class="now"{% endif %}>{{ t(text) }}</p>{% endfor %}</div>
+  <div class="line"><div class="shuttle" aria-hidden="true"><i></i><i></i></div>
+  <ol class="stations" aria-labelledby="tour-title">{% for title, text in stations %}<li><button type="button"{% if loop.first %} aria-current="step"{% endif %}>{{ t(title) }}</button></li>{% endfor %}</ol></div>
+</div>
+</div></div>

@@ -19,7 +19,7 @@ The first run in Docker showed two weaknesses in the `test` half: missing glyphs
 
 - The same project wrote the shop, the bugs and the checker, so real sites will score lower. Phase 7 measures real sites.
 - Text rules face a small set of patterns, so 100% there means "handles these patterns", not "handles everything".
-- The shop's Hindi, Tamil and Bengali text has not been reviewed by native speakers.
+- The shop's Hindi, Tamil and Bengali text has not been reviewed by native speakers. [You can help](REVIEW.md).
 - Most groups have 10 to 80 bugs. Read the 95% range, not only the percentage.
 
 ## AI models

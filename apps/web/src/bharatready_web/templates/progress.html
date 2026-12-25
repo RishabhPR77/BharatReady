@@ -4,7 +4,7 @@
 {% block main %}
 {% if run["status"] in ("waiting", "running") %}
 <section id="progress" class="ride" data-run="{{ run['id'] }}"{% if on_demand and owner %} data-work="/api/runs/{{ run['id'] }}/work"{% endif %} data-waiting="{{ t('status_waiting') }}" data-looking="{{ t('progress_start') }}" data-text="{{ t('progress') }}">
-  <p id="progress-text" aria-live="polite">{% if run["status"] == "waiting" %}{{ t("status_waiting") }}{% elif run["total"] %}{{ t("progress", done=run["done"], total=run["total"]) }}{% else %}{{ t("progress_start") }}{% endif %}</p>
+  <p id="progress-text" class="progress-text" aria-live="polite">{% if run["status"] == "waiting" %}{{ t("status_waiting") }}{% elif run["total"] %}{{ t("progress", done=run["done"], total=run["total"]) }}{% else %}{{ t("progress_start") }}{% endif %}</p>
   <div class="track" aria-hidden="true"><div class="engine"><i></i><i></i><i></i></div></div>
   <progress max="{{ run['total'] or 1 }}" value="{{ run['done'] }}" aria-labelledby="progress-text"></progress>
   <p class="soft">{{ t("progress_stay" if on_demand else "progress_note") }}</p>

@@ -8,28 +8,14 @@
 {% if demo %}<p class="close"><a class="button go" href="/{{ ui }}/"><span aria-hidden="true" translate="no">✕</span> <span>{{ t("close_demo") }}</span></a></p>{% endif %}
 <div class="overview">
 <section class="board">
-<ul>
-{% for lang in report.languages %}
-  {% set serious = report.issues|selectattr("lang", "equalto", lang)|selectattr("severity", "equalto", "breaks")|list|length %}
-  <li class="{{ states[lang] }}">
-    <h2 lang="{{ lang }}" translate="no">{{ native[lang] }}</h2>
-    <p class="figure">{% if lang in scores %}<span translate="no">{{ scores[lang] }}</span><small translate="no">/100</small>{% endif %}</p>
-    <p><span class="state">{{ t("state_" ~ states[lang]) }}</span>{% if serious %}<span>{{ t("serious_count", count=serious) }}</span>{% endif %}</p>
-  </li>
-{% endfor %}
-</ul>
+{% include "board.html" %}
 <p class="soft">{{ t("score_help") }}{% if report.fixed %} {{ t("fixed", count=report.fixed) }}{% endif %}</p>
 </section>
 
 <section>
 <h2>{{ t("grid_title") }}</h2>
 {% if grid %}
-<div class="scroll"><table class="grid">
-  <thead><tr><th>{{ t("grid_kind") }}</th>{% for lang in report.languages %}<th lang="{{ lang }}" translate="no">{{ native[lang] }}</th>{% endfor %}</tr></thead>
-  <tbody>{% for kind, cells in grid %}<tr><th scope="row">{{ t("kind_" ~ kind) }}</th>
-    {% for c in cells %}<td>{% if c %}<a class="cell {{ c.severity }}" href="#{{ report.languages[loop.index0] }}-{{ kind }}"><span aria-hidden="true" translate="no">{{ icons[c.severity] }}</span> {{ c.count }} <span>{{ t("severity_" ~ c.severity) }}</span></a>{% else %}<span class="soft">{{ t("grid_none") }}</span>{% endif %}</td>{% endfor %}
-  </tr>{% endfor %}</tbody>
-</table></div>
+{% include "grid.html" %}
 {% else %}<p>{{ t("no_problems") }}</p>{% endif %}
 </section>
 </div>
@@ -42,34 +28,7 @@
   {% for kind, found in issues|groupby("kind") %}
   <div id="{{ lang }}-{{ kind }}" class="kind">
   {% for i in found %}
-  <article class="ticket {{ i.severity }}-edge">
-    <div class="words">
-    <p><span class="tag {{ i.severity }}"><span aria-hidden="true" translate="no">{{ icons[i.severity] }}</span> <span>{{ t("severity_" ~ i.severity) }}</span></span>{% if report.has_baseline and i.is_new %} <span class="tag">{{ t("new") }}</span>{% endif %}</p>
-    <h4>{{ t("kind_" ~ kind) }}</h4><p translate="no">{{ t("about_" ~ kind) }}</p>
-    <p class="quote" lang="{{ i.lang }}" translate="no">{{ i.text }}</p>
-    <dl>
-      {% if i.english %}<dt>{{ t("english") }}</dt><dd lang="en" translate="no">{{ i.english }}</dd>{% endif %}
-      <dt>{{ t("where") }}</dt><dd class="address" translate="no">{{ i.page }}</dd>
-    </dl>
-    <p class="soft" lang="en" translate="no">{{ i.detail }}</p>
-    {% if i.opinion %}<p><strong>{{ t("ai_says") }}</strong> <span>{{ t("verdict_" ~ i.opinion.verdict) }}</span></p><p lang="en" translate="no">{{ i.opinion.reason }} ({{ i.opinion.model }})</p>{% endif %}
-    {% set better = i.wording or (i.opinion and i.opinion.suggestion) %}
-    {% if better %}<p>{{ t("suggestion") }}</p><p lang="{{ i.lang }}" translate="no">{{ better }}</p>{% endif %}
-    </div>
-    {% if i.screenshot or (i.fix and i.fix.verified) %}
-    <div class="look">
-    {% if i.fix and i.fix.verified %}
-      {% if i.screenshot and i.fix.screenshot %}
-      <figure class="compare">
-        <figcaption><span>{{ t("before") }}</span><span>{{ t("after") }}</span></figcaption>
-        <div class="pictures"><img src="{{ images }}/{{ i.fix.screenshot.split('/')[-1] }}" alt="{{ t('after') }}" loading="lazy"><div class="old"><img src="{{ images }}/{{ i.screenshot.split('/')[-1] }}" alt="{{ t('before') }}" loading="lazy"></div></div>
-        <input type="range" min="0" max="100" value="50" aria-label="{{ t('slider') }}">
-      </figure>{% endif %}
-      <p class="repair">{{ t("repair") }}</p>
-      <div class="fix"><pre translate="no">{{ i.fix.css }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("copy") }}</button></div>
-    {% elif i.screenshot %}<img class="shot" src="{{ images }}/{{ i.screenshot.split('/')[-1] }}" alt="{{ t('before') }}" loading="lazy">{% endif %}
-    </div>{% endif %}
-  </article>
+{% include "ticket.html" %}
   {% endfor %}
   </div>
   {% endfor %}

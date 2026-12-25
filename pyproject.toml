@@ -34,6 +34,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 [tool.ruff.lint.per-file-ignores]
 "**/tests/*" = ["E501"]
 "evals/src/bharatready_evals/variants.py" = ["E501"]
+"evals/src/bharatready_evals/share.py" = ["E501"]
 
 [tool.mypy]
 strict = true

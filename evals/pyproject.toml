@@ -10,6 +10,7 @@ bharatready-bench = "bharatready_evals.bench:main"
 bharatready-meaning-bench = "bharatready_evals.meaning:main"
 bharatready-fix-bench = "bharatready_evals.fixing:main"
 bharatready-shorten-night = "bharatready_evals.shorten_night:main"
+bharatready-share = "bharatready_evals.share:main"
 
 [build-system]
 requires = ["hatchling"]

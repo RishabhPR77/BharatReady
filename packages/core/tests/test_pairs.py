@@ -1,5 +1,6 @@
 """Checks that compare a translation with its English."""
 
+import csv
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,7 @@ from bharatready.glossary import Entry, Glossary
 from bharatready.languages import get_language
 from bharatready.models import Severity
 from bharatready.runner import Options, run
+from bharatready_evals import share
 
 HI, TA, BN = get_language("hi"), get_language("ta"), get_language("bn")
 
@@ -229,3 +231,17 @@ def test_text_is_prepared_for_back_translation() -> None:
     assert prepare("7 நாட்களுக்குள்", "ta") == "tam_Taml eng_Latn 7 नाट्कळुक्कुळ्"
     assert prepare("২টি বাকি।", "bn") == "ben_Beng eng_Latn 2टि बाकि ।"
     assert prepare("₹499.50, अभी", "hi") == "hin_Deva eng_Latn ₹ 499.50 , अभी"
+
+
+def test_the_dataset_and_the_review_sheets(tmp_path: Path) -> None:
+    meaning, layout = share.dataset(tmp_path / "dataset")
+    assert meaning == 252 and layout > 1_000
+    halves = []
+    for split in ("dev", "test"):
+        with (tmp_path / f"dataset/meaning_{split}.csv").open(encoding="utf-8", newline="") as file:
+            halves.append({row["english"] for row in csv.DictReader(file)})
+    assert halves[0] and halves[1] and not halves[0] & halves[1]
+    share.review(tmp_path / "review")
+    assert len(list((tmp_path / "review").glob("*.csv"))) == 12
+    with (tmp_path / "review/ta.csv").open(encoding="utf-8-sig", newline="") as file:
+        assert all(row["English"] and row["Translation"] for row in csv.DictReader(file))

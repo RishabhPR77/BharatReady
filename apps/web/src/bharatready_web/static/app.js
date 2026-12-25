@@ -114,6 +114,187 @@ if (sign && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   step();
 }
 
+// The demo on the start page. Every step first puts its page into the right state, so that
+// a visitor can jump to any station. A newer jump or a pause ends the older one.
+const tour = $("tour");
+if (tour) {
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const all = (what) => [...tour.querySelectorAll(what)];
+  const one = (what) => tour.querySelector(what);
+  const [view, hand, button, url] = [one(".view"), one(".hand"), $("tour-button"), $("tour-url")];
+  const scenes = all(".scene");
+  const stations = all(".stations button");
+  const slider = one(".compare input");
+  const ride = $("tour-ride");
+  const boxes = all(".choices input");
+  const wanted = all(".chosen b");
+  let turn = 0;
+  let at = 0;
+  let playing = !still;
+  let visible = false;
+
+  const wait = async (time, mine) => {
+    if (!still) await new Promise((done) => setTimeout(done, time));
+    if (mine !== turn) throw turn;
+  };
+  // Scrolls the page in the window like a visitor, and returns where the target then is.
+  const reach = (target, x = 0.5, y = 0.6) => {
+    const scene = target.closest(".scene");
+    const [page, box] = [scene.getBoundingClientRect(), target.getBoundingClientRect()];
+    const top = box.top - page.top;
+    const most = Math.max(0, scene.offsetHeight - view.clientHeight);
+    const up = Math.min(most, Math.max(0, top + box.height / 2 - view.clientHeight / 2));
+    view.scrollTo({ top: up, behavior: still ? "instant" : "smooth" });
+    return [box.left - page.left + box.width * x, view.offsetTop + top - up + box.height * y];
+  };
+  const move = async (target, mine, x, y) => {
+    const [left, top] = reach(target, x, y);
+    hand.style.translate = `${left}px ${top}px`;
+    await wait(950, mine);
+  };
+  const click = async (target, mine) => {
+    await move(target, mine);
+    hand.classList.add("press");
+    target.classList.add("hit");
+    await wait(260, mine);
+    hand.classList.remove("press");
+    await wait(260, mine);
+    target.classList.remove("hit");
+  };
+  const show = (n) => {
+    scenes.forEach((scene, m) => scene.classList.toggle("now", m === n));
+    view.scrollTo({ top: 0, behavior: "instant" });
+    $("tour-path").textContent = scenes[n].dataset.path;
+  };
+  const choose = (code, on) => {
+    boxes.find((box) => box.value === code).checked = on;
+    wanted.find((name) => name.lang === code).hidden = !on;
+  };
+  const label = (code) => boxes.find((box) => box.value === code).parentElement;
+  const travel = (done) => {
+    const text = one(".progress-text");
+    const bar = one("progress");
+    bar.value = done;
+    ride.style.setProperty("--done", done / bar.max);
+    text.textContent = text.dataset.text.replace("{done}", done).replace("{total}", bar.max);
+  };
+  const compare = (value) => {
+    slider.value = value;
+    slider.dispatchEvent(new Event("input"));
+  };
+  const steps = [
+    async (mine) => {
+      show(0);
+      await wait(700, mine);
+      await click(one(".google"), mine);
+    },
+    async (mine) => {
+      show(1);
+      for (const name of wanted) choose(name.lang, false);
+      url.textContent = still ? url.dataset.text : "";
+      if (still) return;
+      await click(url.parentElement, mine);
+      url.classList.add("typing");
+      for (const letter of url.dataset.text) {
+        url.textContent += letter;
+        url.scrollLeft = url.scrollWidth;
+        await wait(55, mine);
+      }
+      url.classList.remove("typing");
+      await wait(700, mine);
+    },
+    async (mine) => {
+      show(1);
+      url.textContent = url.dataset.text;
+      for (const name of wanted) choose(name.lang, still);
+      for (const name of wanted) {
+        await click(label(name.lang), mine);
+        choose(name.lang, true);
+      }
+      await click($("tour-start"), mine);
+    },
+    async (mine) => {
+      show(2);
+      const total = one("progress").max;
+      hand.style.translate = `${view.clientWidth * 0.8}px ${view.clientHeight * 0.8}px`;
+      for (let done = 0; done < total; done += 2) {
+        travel(done);
+        await wait(190, mine);
+      }
+      travel(total);
+      await wait(700, mine);
+    },
+    async (mine) => {
+      show(3);
+      await move(one(".figure"), mine);
+      await wait(1900, mine);
+      await click(one('.cell[href="#hi-clipped"]'), mine);
+    },
+    async (mine) => {
+      show(4);
+      compare(still ? 50 : 100);
+      await wait(600, mine);
+      await move(slider, mine, 0.97);
+      hand.classList.add("press", "drag");
+      for (let value = 100; value >= 0 && !still; value -= 2) {
+        compare(value);
+        hand.style.translate = `${reach(slider, 0.02 + value * 0.0095)[0]}px ${reach(slider)[1]}px`;
+        await wait(45, mine);
+      }
+      hand.classList.remove("press", "drag");
+      await wait(1500, mine);
+      await move(one(".repair"), mine, 0.2);
+      await wait(1500, mine);
+    },
+  ];
+  const go = async (n) => {
+    const mine = ++turn;
+    for (const old of all(".hit, .press, .typing")) old.classList.remove("hit", "press", "drag", "typing");
+    at = n;
+    stations.forEach((station, m) => {
+      if (m === n) station.setAttribute("aria-current", "step");
+      else station.removeAttribute("aria-current");
+      all(".said p")[m].classList.toggle("now", m === n);
+    });
+    tour.style.setProperty("--at", n);
+    try {
+      await steps[n](mine);
+    } catch (reason) {
+      if (typeof reason === "number") return;
+      throw reason;
+    }
+    if (!still) go((n + 1) % steps.length);
+  };
+  const run = () => {
+    const on = playing && visible && !still;
+    if (on === tour.classList.contains("moving")) return;
+    tour.classList.toggle("moving", on);
+    if (on) go(at);
+    else turn++;
+  };
+  const press = (on) => {
+    playing = on;
+    button.textContent = on ? "❚❚" : "▶";
+    button.setAttribute("aria-label", button.dataset[on ? "pause" : "play"]);
+    run();
+  };
+  stations.forEach((station, n) => {
+    station.addEventListener("click", () => {
+      go(n);
+      press(true);
+    });
+  });
+  button.hidden = still;
+  button.addEventListener("click", () => press(!playing));
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    run();
+  }, { threshold: 0.2 }).observe(one(".window"));
+  press(playing);
+  if (still) go(0);
+  else show(0);
+}
+
 const watcher = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (!entry.isIntersecting) continue;

@@ -11,6 +11,7 @@
         {% if user %}<a class="button go" href="#check">{{ t("check_mine") }}</a>
         {% elif can_sign_in %}<a class="button go" href="/{{ ui }}/sign-in">{{ t("check_mine") }}</a>{% if with_email %}
         <a class="button join" href="/{{ ui }}/register">{{ t("register") }}</a>{% endif %}{% endif %}
+        <a class="button watch" href="#how"><span aria-hidden="true" translate="no">▶</span> <span>{{ t("how_title") }}</span></a>
         <a class="button {{ 'quiet' if user or can_sign_in }}" href="/{{ ui }}/demo">{{ t("see_example") }}</a>
       </p>
       {% if not user and not can_sign_in %}<p>{{ t("sign_in_off") }}</p>{% endif %}<p class="free">{{ t("free_note") }}</p>
@@ -75,7 +76,7 @@
   </div>
   <div class="stub">
     <h3>{{ t("ticket_title") }}</h3>
-    <p class="journey"><span lang="en" translate="no">English</span><span id="chosen" data-none="{{ t('ticket_none') }}" translate="no"></span></p>
+    <p class="journey"><span lang="en" translate="no">English</span><span id="chosen" class="chosen" data-none="{{ t('ticket_none') }}" translate="no"></span></p>
     <label class="check"><input type="checkbox" name="explore"> <span>{{ t("explore") }}</span></label>
     <p class="small">{{ t("limit_note", pages=limits.pages, langs=limits.languages, more=limits.owner_pages, more_langs=limits.owner_languages) }}</p>
     <p class="small">{{ t("permission") }}</p>
@@ -84,6 +85,8 @@
 </form>
 </div></div>
 {% endif %}
+
+{% include "tour.html" %}
 
 <div class="band night"><div class="inside">
   <h2>{{ t("finds_title") }}</h2>
@@ -105,23 +108,6 @@
     </li>
     {% endfor %}
   </ul>
-</div></div>
-
-<div class="band yellow"><div class="inside">
-  <h2>{{ t("how_title") }}</h2>
-  <div class="route">
-  <div class="shuttle" aria-hidden="true"><i></i><i></i></div>
-  <ol class="stops">
-    <li><div class="art" aria-hidden="true" translate="no"><span class="bar">https://example.in/hi/</span><span class="chips"><b lang="hi">हिन्दी</b><b lang="ta">தமிழ்</b><b lang="bn">বাংলা</b></span></div>
-      <h3>{{ t("how_1") }}</h3><p>{{ t("how_1_text") }}</p></li>
-    <li><div class="art phones" aria-hidden="true" translate="no"><span class="phone" lang="en"><i></i><i></i><b>Add to cart</b></span><span class="phone" lang="hi"><i></i><i></i><b>कार्ट में जोड़ें</b></span></div>
-      <h3>{{ t("how_2") }}</h3><p>{{ t("how_2_text") }}</p></li>
-    <li><div class="art fixes" aria-hidden="true" translate="no"><span class="bad">✕ <b lang="hi"><span>चेकआउट पर जाएँ</span></b></span><span class="ok">✓ <b lang="hi"><span>चेकआउट पर जाएँ</span></b></span></div>
-      <h3>{{ t("how_3") }}</h3><p>{{ t("how_3_text") }}</p></li>
-    <li><div class="art sheet" aria-hidden="true" translate="no"><span lang="hi">हिन्दी <b>95</b></span><span lang="ta">தமிழ் <b>96</b></span><span lang="bn">বাংলা <b>98</b></span></div>
-      <h3>{{ t("how_4") }}</h3><p>{{ t("how_4_text") }}</p></li>
-  </ol>
-  </div>
 </div></div>
 
 <div class="band blue"><div class="inside proof">

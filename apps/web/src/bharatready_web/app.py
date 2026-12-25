@@ -343,7 +343,10 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/{ui}/")
     async def home(ui: Ui, user: Visitor) -> Response:
-        return page(ui, "home.html", user, providers=ONLINE, languages=[*LANGUAGES][1:])
+        return page(
+            ui, "home.html", user, providers=ONLINE, languages=[*LANGUAGES][1:],
+            report=demo_report, images="/demo/images", **report_values(demo_report),
+        )  # fmt: skip
 
     @app.get("/{ui}/privacy")
     async def privacy(ui: Ui, user: Visitor) -> Response:
@@ -591,6 +594,7 @@ def create_app(settings: Settings) -> FastAPI:
         html = pages.get_template("mail.html").render(
             ui=ui, subject=subject, heading=heading, first=first, rest=rest, code=code, link=link,
             button=t("reset_title"), home=f"{settings.base_url}/{ui}/",
+            logo=f"{settings.base_url}/static/logo.png",
             sign=view.SIGNS["hi" if ui == "en" else ui],
         )  # fmt: skip
         try:

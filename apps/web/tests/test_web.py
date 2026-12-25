@@ -1175,7 +1175,7 @@ async def test_reports_from_github_actions(site: Site, github: str) -> None:
     assert answer.status_code == 200, answer.text
     page = await owner.get(urlsplit(answer.json()["url"]).path)
     assert "user7/shop (main)" in page.text and "actions/runs/55" in page.text
-    assert "<img" not in page.text
+    assert not re.search(r"<img(?! src=\"/static/icon\.svg)", page.text)
 
 
 # --- The website in a real browser, and checked by BharatReady itself -------------------
@@ -1260,6 +1260,20 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.get_by_label("Type the password again").fill("Quite new 1!")
         await page.get_by_role("button", name="Save the new password").click()
         await page.wait_for_url("**/en/account")
+
+        # The demo shows the real pages. It moves by itself, and every station can be opened.
+        await page.goto(f"{running}/ta/")
+        await page.locator('.pitch a[href="#how"]').click()
+        await page.locator("#tour.moving").wait_for()
+        stations = page.locator(".stations button")
+        await stations.nth(4).click()
+        await page.locator(".scene.now .grid").wait_for()
+        await stations.nth(2).click()
+        assert await page.locator("#tour-url").inner_text() == "https://demo-shop.example/{lang}/"
+        await page.locator(".stations li:nth-child(4) [aria-current]").wait_for()
+        assert await page.locator(".scene.now .ride").count() == 1
+        await page.locator("#tour-button").click()
+        assert await page.locator("#tour.moving").count() == 0
 
         await page.goto(f"{running}/hi/demo")
         # The way back stays on the screen, also at the end of the long example.

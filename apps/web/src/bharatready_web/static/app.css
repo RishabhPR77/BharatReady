@@ -96,23 +96,8 @@ html:not([lang=en]) .hero h1 { font-size: clamp(32px, 3.7vw, 48px); line-height:
 .sample { display: flex; align-items: center; min-height: 64px; font-size: 24px; font-weight: 700; line-height: 1.4 } .clipped .wrong .sample span { clip-path: inset(27.5% 0 0 0) } .clipped .sample { font-size: 34px }
 .cut_off .sample { font-size: 16px } .cut_off .sample span { padding: 8px 10px; border-radius: 6px; background: var(--blue); color: #fff } .cut_off .wrong .sample span { white-space: nowrap; overflow: hidden }
 
-/* How it works: a line with four stops. */
-.route { position: relative; padding-top: 88px } .route::before { content: ""; position: absolute; top: 48px; left: 0; right: 0; height: 8px; background: var(--night) }
+/* The small train of the demo. */
 .shuttle { position: absolute; top: 4px; left: 0; width: 116px; height: 44px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 14px; border-radius: 8px 24px 0 0; background: linear-gradient(#dfe3e6 6px, var(--blue) 0 32px, transparent 0) } .shuttle i { width: 22px; height: 22px; border-radius: 50%; border: 5px solid var(--night); background: #8d8778 }
-.stops { list-style: none; counter-reset: stop; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px } .stops li { position: relative; counter-increment: stop; background: #fff; border: 4px solid var(--night); border-radius: 8px; padding: 0 18px 10px }
-.stops li::before { content: counter(stop); position: absolute; top: -64px; left: 18px; width: 48px; height: 48px; display: grid; place-items: center; border: 6px solid var(--night); border-radius: 50%; background: #fff; font-size: 22px; font-weight: 800; line-height: 1 }
-.stops h3, .card h3 { font-size: 23px; line-height: 1.4; font-weight: 800 }
-.art { height: 172px; margin: 0 -18px 16px; padding: 16px; display: flex; flex-direction: column; justify-content: center; gap: 14px; background: var(--sky); border-bottom: 4px solid var(--night); overflow: hidden } .art b { font-weight: 700 }
-.bar { padding: 9px 12px; background: #fff; border: 3px solid var(--night); border-radius: 24px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden } .chips { display: flex; flex-wrap: wrap; gap: 8px } .chips b { padding: 3px 11px; border-radius: 16px; color: #fff; background: var(--blue); font-size: 16px }
-.phones { position: relative; flex-direction: row; gap: 16px } .phone { flex: 0 1 112px; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 14px 9px 10px; background: #fff; border: 4px solid var(--night); border-radius: 14px } .phone i { height: 9px; border-radius: 4px; background: #cfd8d8 } .phone i:first-child { height: 34px } .phone b { padding: 5px 3px; border-radius: 4px; color: #fff; background: var(--blue); font-size: 13px; text-align: center } .phones::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; background: var(--red) }
-.fixes > span { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 800 } .fixes b { padding: 8px 12px; border-radius: 6px; color: #fff; background: var(--blue); font-size: 17px; white-space: nowrap } .fixes .bad { color: #97180f } .fixes .bad b { width: 104px; overflow: hidden } .fixes .ok { color: #00530d }
-.sheet { gap: 0 } .sheet span { display: flex; justify-content: space-between; padding: 6px 14px; background: var(--night); color: #fff6dc; border-bottom: 3px solid #453e2d; font-size: 18px; font-weight: 600 } .sheet b { color: var(--yellow) }
-@media (max-width: 1000px) { .stops { grid-template-columns: 1fr 1fr; row-gap: 84px } .route::before, .shuttle { display: none } .route { padding-top: 64px } }
-@media (max-width: 620px) { .stops { grid-template-columns: 1fr } }
-
-/* The form on the start page. */
-
-/* The inside pages: a station sign on top, then the work. */
 .masthead { max-width: 1240px; margin: 0 auto; padding: 26px 20px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 44px } .title { position: relative; max-width: 100%; padding: 12px 30px; margin-bottom: 40px; border-width: 8px; box-shadow: 8px 8px 0 #6fb3b8 } .title::before, .title::after { content: ""; position: absolute; top: calc(100% + 8px); width: 16px; height: 40px; background: linear-gradient(90deg, #f3efe4 60%, #c9c2b0 60%) } .title::before { left: 14% } .title::after { right: 14% }
 .title h1 { margin: 0; font-size: clamp(28px, 4vw, 44px); line-height: 1.4 } .title h1.address { font-size: clamp(20px, 2.6vw, 28px) } .beside { flex: 1 1 320px; min-width: 0; padding-bottom: 28px }
 .page { max-width: 1240px; margin: 0 auto; padding: 28px 20px 64px } .page section { border: 0; border-radius: 8px; padding: 24px; box-shadow: 0 1px 0 var(--line), 0 6px 20px #17130a12 } .page > h2 { font-size: 34px; margin: 40px 0 4px }
@@ -128,11 +113,11 @@ article.ticket { display: grid; grid-template-columns: repeat(auto-fit, minmax(m
 .is-done { color: var(--good); background: #e3f5e6 } .is-failed { color: var(--bad); background: var(--bad-bg) } .is-running, .is-waiting { color: var(--mild); background: var(--mild-bg) }
 .steps { list-style: none; counter-reset: step; margin: 20px 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 20px } .steps li { counter-increment: step; min-width: 0; padding: 22px; background: #fff; border-radius: 8px; border-top: 8px solid var(--yellow); box-shadow: 0 6px 20px #17130a12 } .steps li::before { content: counter(step); display: block; font-size: 40px; font-weight: 800; line-height: 1.3 } .steps code { display: block; padding: 10px 12px; color: #fff6dc; background: var(--night); border: 0 }
 .owned { list-style: none; margin: 0 0 24px; padding: 0; display: flex; flex-wrap: wrap; gap: 14px } .owned li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 18px; background: var(--yellow); border: 5px solid var(--night); border-radius: 5px; font-size: 20px }
-.page .ride { padding: 28px 0 24px; overflow: hidden } .ride > p { padding: 0 28px } #progress-text { font-size: 30px; font-weight: 800; line-height: 1.4 } .ride progress { display: block; width: calc(100% - 56px); max-width: none; margin: 0 28px 16px }
+.page .ride { padding: 28px 0 24px; overflow: hidden } .ride > p { padding: 0 28px } .progress-text { font-size: 30px; font-weight: 800; line-height: 1.4 } .ride progress { display: block; width: calc(100% - 56px); max-width: none; margin: 0 28px 16px }
 .track { position: relative; height: 128px; margin: 0 0 22px; background: linear-gradient(var(--sky) 78px, #7a7468 0 104px, #cfc9bb 0 114px, #4b463d 0) } .engine { position: absolute; bottom: 24px; left: calc((100% - 230px) * var(--done, 0)); width: 230px; height: 84px; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 22px; border-radius: 10px 44px 0 0; background: linear-gradient(90deg, transparent 20px, #ffe9a3 0 56px, transparent 0 70px, #ffe9a3 0 106px, transparent 0 120px, #ffe9a3 0 156px, transparent 0) 0 20px / 100% 22px no-repeat, linear-gradient(#dfe3e6 9px, var(--blue) 0 68px, transparent 0) }
 
 /* Sign lettering. */
-h1, h2, h3, h4, .brand, .names, .coach, .huge, .figure, .latest b, .state, #progress-text, .stops li::before, .steps li::before { font-family: Sign, Anek, "Nirmala UI", sans-serif; font-weight: 400 !important; font-stretch: 100% !important } h1, h2 { letter-spacing: -.01em }
+h1, h2, h3, h4, .brand, .names, .coach, .huge, .figure, .latest b, .state, .progress-text, .steps li::before { font-family: Sign, Anek, "Nirmala UI", sans-serif; font-weight: 400 !important; font-stretch: 100% !important } h1, h2 { letter-spacing: -.01em }
 .go { background: var(--red); border-color: var(--red); color: #fff } .button, button { font-weight: 700 }
 .icon { width: 21px; height: 21px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
 
@@ -150,7 +135,7 @@ nav a, nav button.link { display: flex; align-items: center; gap: 8px; padding: 
 input[type=radio] { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--night) } .ask { margin: 14px 0 8px; font-weight: 700 } .models { max-height: 330px; padding: 4px; overflow-y: auto } #ai-key { margin-top: 18px }
 input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--night) }
 .stub { display: flex; flex-direction: column; padding: 30px 28px; background: radial-gradient(circle at 0 14px, transparent 8px, var(--yellow) 8.5px) 0 0 / 100% 28px; border-radius: 0 10px 10px 0 } .stub h3 { font-size: 30px; line-height: 1.4 } .stub .check { display: flex; gap: 9px; align-items: baseline; margin-bottom: 12px; font-weight: 600 } .small { font-size: 15px; line-height: 1.5 } .stub .go { margin-top: auto; padding: 15px; font-size: 21px }
-.journey { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; padding: 14px 0; border-top: 3px dashed var(--night); border-bottom: 3px dashed var(--night); font-size: 21px; font-weight: 700 } .journey > span:first-child::after { content: "↓"; display: block; font-size: 25px; line-height: 1.1 } #chosen { display: flex; flex-wrap: wrap; gap: 6px } #chosen b { padding: 1px 12px; color: var(--yellow); background: var(--night); border-radius: 4px }
+.journey { display: flex; flex-direction: column; gap: 10px; margin-bottom: 18px; padding: 14px 0; border-top: 3px dashed var(--night); border-bottom: 3px dashed var(--night); font-size: 21px; font-weight: 700 } .journey > span:first-child::after { content: "↓"; display: block; font-size: 25px; line-height: 1.1 } .chosen { display: flex; flex-wrap: wrap; gap: 6px } .chosen b { padding: 1px 12px; color: var(--yellow); background: var(--night); border-radius: 4px }
 @media (max-width: 900px) { .ticket-form { grid-template-columns: minmax(0, 1fr) } .counter { padding: 24px 18px; border-radius: 10px 10px 0 0 } .part { padding-left: 0 } .part > label:first-child, .part > legend { margin-left: 0; gap: 12px } .stub { padding: 30px 22px; border-radius: 0 0 10px 10px; background: radial-gradient(circle at 14px 0, transparent 8px, var(--yellow) 8.5px) 0 0 / 28px 100% } }
 
 /* Sign in and register. */
@@ -214,8 +199,7 @@ progress { appearance: none; height: 16px; border: 3px solid var(--night); borde
   @view-transition { navigation: auto }
   .button, button { transition: transform .08s, box-shadow .08s } #message:not([hidden]), #ask[open] { animation: rise .25s ease-out } .tongue[open] .tongues { animation: unroll .2s ease-out; transform-origin: top }
   .train { animation: run 60s linear infinite }
-  .shuttle { animation: shuttle 14s linear infinite } .shuttle i { animation: turn 1.4s linear infinite reverse }
-  .phones::after { animation: scan 3s ease-in-out infinite alternate }
+  .moving .shuttle i { animation: turn 1.4s linear infinite reverse }
   .seen li { animation: rise .5s ease-out both } .seen li:nth-child(2) { animation-delay: .08s } .seen li:nth-child(3) { animation-delay: .16s } .seen li:nth-child(4) { animation-delay: .24s } .seen li:nth-child(5) { animation-delay: .32s } .seen li:nth-child(6) { animation-delay: .4s }
   html { scroll-behavior: smooth }
   .names .top { transition: clip-path .7s cubic-bezier(.2, .9, .3, 1.2) } .signal i { transition: background .3s }
@@ -225,8 +209,6 @@ progress { appearance: none; height: 16px; border: 3px solid var(--night); borde
 @keyframes turn { from { transform: rotate(0) } to { transform: rotate(-720deg) } }
 @keyframes drop { from { transform: translateY(-40px) } }
 @keyframes run { to { transform: translateX(-50%) } }
-@keyframes shuttle { from { left: -10px; opacity: 0 } 5%, 93% { opacity: 1 } to { left: calc(100% - 116px); opacity: 0 } }
-@keyframes scan { from { top: 12% } to { top: 86% } }
 @keyframes rise { from { transform: translateY(26px) } }
 
 @keyframes unroll { from { transform: scaleY(.6) } }
@@ -251,3 +233,22 @@ input::-ms-reveal { display: none }
 @keyframes blink { to { opacity: 0 } }
 .google { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 14px; margin-bottom: 12px; font-size: 18px; background: #fff; border-color: var(--night); color: var(--night) } .google svg { flex: none; width: 24px; height: 24px }
 .desk.pair { grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)) }
+.brand { display: inline-flex; align-items: center; gap: 10px } .brand img { width: 1.5em; height: 1.5em } header .brand { padding-left: 8px }
+
+/* The demo: a browser window with the real pages, a hand that moves, and a line with six stations. */
+.tour-head { display: flex; align-items: center; justify-content: space-between; gap: 16px } #tour-button { flex: none; width: 44px; height: 44px; margin-bottom: 22px; padding: 0; border-radius: 50%; color: var(--yellow); background: var(--night); border-color: var(--night); font-size: 14px; line-height: 1 }
+.window { position: relative; overflow: hidden; background: var(--page); border: 5px solid var(--night); border-radius: 12px; box-shadow: 0 14px 34px #17130a40; user-select: none } .chrome { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--night) } .chrome i { flex: none; width: 13px; height: 13px; border-radius: 50%; background: #ff5f57 } .chrome i:nth-child(2) { background: #febc2e } .chrome i:nth-child(3) { background: #28c840 } .chrome span { flex: 0 1 460px; min-width: 0; margin: 0 auto; padding: 3px 14px; color: #fff6dc; background: #3a3426; border-radius: 6px; font-size: 15px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis } .chrome b { font-weight: 400 }
+.view { position: relative; height: 560px; overflow: hidden auto; scrollbar-width: none } .scene { box-sizing: border-box; min-height: 100%; max-width: none; display: none; grid-template-columns: minmax(0, 1fr); align-content: center; padding: 26px } .scene.page { padding: 26px } .scene.now { display: grid }
+.tour .label { margin: 16px 0 0; font-size: 18px } .tour .typed { flex: 1; min-width: 0; min-height: 52px; padding: 11px 15px; font-size: 18px; white-space: nowrap; overflow: hidden } .typing::after { content: ""; display: inline-block; width: 3px; height: 1.1em; margin-left: 2px; vertical-align: -.15em; background: var(--red) } .tour .button { text-align: center } .tour .google, .tour .github { display: flex } .tour .field { max-width: none } .tour .desk .go { display: block } .tour article.ticket { margin: 0 }
+.hand { position: absolute; z-index: 3; top: 0; left: 0; width: 34px; height: 34px; fill: #fff; stroke: var(--night); stroke-width: 1.8; stroke-linejoin: round; filter: drop-shadow(0 3px 4px #17130a66); opacity: 0; pointer-events: none } .moving .hand { opacity: 1 } .hand.press { scale: .8 }
+.tour .hit { outline: 4px solid var(--blue); outline-offset: 3px }
+.said { display: grid; margin: 22px 0 6px } .said p { grid-area: 1 / 1; max-width: 62ch; margin: 0 auto; text-align: center; font-size: 20px; font-weight: 600; visibility: hidden } .said .now { visibility: visible }
+.line { position: relative; padding-top: 56px } .line::before { content: ""; position: absolute; top: 48px; left: 0; right: 0; height: 8px; background: var(--night) } .line .shuttle { top: 4px; left: calc((100% + 14px) / 6 * var(--at, 0)) }
+.stations { list-style: none; counter-reset: stop; margin: 0; padding: 14px 0 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px } .stations li { display: grid; counter-increment: stop } .stations button { min-width: 0; padding: 12px 14px 14px; color: var(--ink); text-align: left; font-size: 17px; line-height: 1.45; overflow-wrap: anywhere; background: #fffaf0; border: 4px solid var(--night); border-radius: 8px } .stations button::before { content: counter(stop); display: block; font-size: 15px; color: var(--soft) } .stations [aria-current] { color: var(--yellow); background: var(--night) } .stations [aria-current]::before { color: #fff6dc }
+@media (max-width: 1000px) { .stations { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 } .line { padding: 8px 0 0 } .line::before, .line .shuttle { display: none } }
+@media (max-width: 620px) { .view { height: 480px } .scene, .scene.page { padding: 14px } .tour .desk section { padding: 20px 16px } .said p { font-size: 18px } .chrome span { font-size: 13px } }
+@media (prefers-reduced-motion: no-preference) { .moving .scene.now { animation: appear .35s ease-out } .hand { transition: translate .8s cubic-bezier(.4, .1, .2, 1), scale .12s, opacity .3s } .line .shuttle { transition: left .9s ease-in-out } .tour .engine { transition-duration: .5s } }
+.hand.drag { transition: none }
+@keyframes appear { from { opacity: 0 } }
+@media (max-width: 620px) { .progress-text { font-size: 22px } }
+.pitch .watch { color: var(--yellow); background: var(--night); border-color: var(--night) }

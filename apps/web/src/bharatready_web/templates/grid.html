@@ -1,0 +1,7 @@
+{# Also shown in the demo on the start page (tour.html). #}
+<div class="scroll"><table class="grid">
+  <thead><tr><th>{{ t("grid_kind") }}</th>{% for lang in report.languages %}<th lang="{{ lang }}" translate="no">{{ native[lang] }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for kind, cells in grid %}<tr><th scope="row">{{ t("kind_" ~ kind) }}</th>
+    {% for c in cells %}<td>{% if c %}<a class="cell {{ c.severity }}" href="#{{ report.languages[loop.index0] }}-{{ kind }}"><span aria-hidden="true" translate="no">{{ icons[c.severity] }}</span> {{ c.count }} <span>{{ t("severity_" ~ c.severity) }}</span></a>{% else %}<span class="soft">{{ t("grid_none") }}</span>{% endif %}</td>{% endfor %}
+  </tr>{% endfor %}</tbody>
+</table></div>

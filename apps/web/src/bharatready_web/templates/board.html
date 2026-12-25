@@ -1,0 +1,11 @@
+{# Also shown in the demo on the start page (tour.html). #}
+<ul>
+{% for lang in report.languages %}
+  {% set serious = report.issues|selectattr("lang", "equalto", lang)|selectattr("severity", "equalto", "breaks")|list|length %}
+  <li class="{{ states[lang] }}">
+    <h2 lang="{{ lang }}" translate="no">{{ native[lang] }}</h2>
+    <p class="figure">{% if lang in scores %}<span translate="no">{{ scores[lang] }}</span><small translate="no">/100</small>{% endif %}</p>
+    <p><span class="state">{{ t("state_" ~ states[lang]) }}</span>{% if serious %}<span>{{ t("serious_count", count=serious) }}</span>{% endif %}</p>
+  </li>
+{% endfor %}
+</ul>

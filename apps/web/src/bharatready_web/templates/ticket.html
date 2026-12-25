@@ -1,0 +1,29 @@
+{# Also shown in the demo on the start page (tour.html). #}
+  <article class="ticket {{ i.severity }}-edge">
+    <div class="words">
+    <p><span class="tag {{ i.severity }}"><span aria-hidden="true" translate="no">{{ icons[i.severity] }}</span> <span>{{ t("severity_" ~ i.severity) }}</span></span>{% if report.has_baseline and i.is_new %} <span class="tag">{{ t("new") }}</span>{% endif %}</p>
+    <h4>{{ t("kind_" ~ kind) }}</h4><p translate="no">{{ t("about_" ~ kind) }}</p>
+    <p class="quote" lang="{{ i.lang }}" translate="no">{{ i.text }}</p>
+    <dl>
+      {% if i.english %}<dt>{{ t("english") }}</dt><dd lang="en" translate="no">{{ i.english }}</dd>{% endif %}
+      <dt>{{ t("where") }}</dt><dd class="address" translate="no">{{ i.page }}</dd>
+    </dl>
+    <p class="soft" lang="en" translate="no">{{ i.detail }}</p>
+    {% if i.opinion %}<p><strong>{{ t("ai_says") }}</strong> <span>{{ t("verdict_" ~ i.opinion.verdict) }}</span></p><p lang="en" translate="no">{{ i.opinion.reason }} ({{ i.opinion.model }})</p>{% endif %}
+    {% set better = i.wording or (i.opinion and i.opinion.suggestion) %}
+    {% if better %}<p>{{ t("suggestion") }}</p><p lang="{{ i.lang }}" translate="no">{{ better }}</p>{% endif %}
+    </div>
+    {% if i.screenshot or (i.fix and i.fix.verified) %}
+    <div class="look">
+    {% if i.fix and i.fix.verified %}
+      {% if i.screenshot and i.fix.screenshot %}
+      <figure class="compare">
+        <figcaption><span>{{ t("before") }}</span><span>{{ t("after") }}</span></figcaption>
+        <div class="pictures"><img src="{{ images }}/{{ i.fix.screenshot.split('/')[-1] }}" alt="{{ t('after') }}" loading="lazy"><div class="old"><img src="{{ images }}/{{ i.screenshot.split('/')[-1] }}" alt="{{ t('before') }}" loading="lazy"></div></div>
+        <input type="range" min="0" max="100" value="50" aria-label="{{ t('slider') }}">
+      </figure>{% endif %}
+      <p class="repair">{{ t("repair") }}</p>
+      <div class="fix"><pre translate="no">{{ i.fix.css }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("copy") }}</button></div>
+    {% elif i.screenshot %}<img class="shot" src="{{ images }}/{{ i.screenshot.split('/')[-1] }}" alt="{{ t('before') }}" loading="lazy">{% endif %}
+    </div>{% endif %}
+  </article>
