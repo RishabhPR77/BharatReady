@@ -25,6 +25,7 @@ from bharatready_web.config import Settings
 from bharatready_web.guard import BROWSER_ARGS, GuardProxy
 
 log = logging.getLogger("bharatready.worker")
+USED_UP = "This free website has done all its checks for this month."
 IMAGES_PER_RUN = 150
 IMAGE_BYTES = 400_000
 
@@ -51,6 +52,7 @@ class Worker:
         self.pool, self.settings = pool, settings
         self.name = secrets.token_hex(8)
         self.wake = asyncio.Event()
+        self.one = asyncio.Lock()
         # Visitors' AI keys live only here, in memory, until their run ends.
         self.keys: dict[str, AiChoice] = {}
 
@@ -73,6 +75,31 @@ class Worker:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self.wake.wait(), 30 if waiting else None)
 
+    async def turn(self, run_id: str, seconds: float) -> None:
+        """Work on this run for a while. What is not finished goes on with the next turn."""
+        clock = asyncio.get_running_loop().time
+        end, most = clock() + seconds, self.settings.limits.hours_per_month
+        async with self.one:
+            # A short rest is not worth starting a browser for.
+            if (left := end - clock()) < seconds / 4:
+                return
+            if not (found := await db.claim(self.pool, self.name, run_id)):
+                return
+            if most and await db.hours_used(self.pool) >= most:
+                return await self.fail(run_id, USED_UP)
+            # Count all of it first, in case this program is killed.
+            turn, began = secrets.token_hex(12), clock()
+            await self.pool.execute("INSERT INTO turns (id, seconds) VALUES ($1, $2)", turn, left)
+            task = asyncio.create_task(self.work(found))
+            try:
+                await asyncio.wait({task}, timeout=left)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                await self.pool.execute(
+                    "UPDATE turns SET seconds = $2 WHERE id = $1", turn, clock() - began
+                )
+
     async def work(self, found: asyncpg.Record) -> None:
         run_id = found["id"]
         task = asyncio.create_task(self.check(found))
@@ -85,12 +112,14 @@ class Worker:
         except asyncio.CancelledError:
             if beat.done() and not beat.cancelled():
                 return  # Stopped by the heartbeat, because the run was deleted.
-            # The server is shutting down. Let the next one start at once.
+            # The server is shutting down, or the turn is over. Let the next one start at once.
+            # Without a new page this counts as a try, or it could go on forever.
             with contextlib.suppress(Exception):
                 await self.pool.execute(
                     """UPDATE runs SET status = 'waiting', worker = NULL,
-                       attempts = attempts - 1 WHERE id = $1 AND worker = $2""",
-                    run_id, self.name,
+                       attempts = attempts - CASE WHEN done > $3 THEN 1 ELSE 0 END
+                       WHERE id = $1 AND worker = $2""",
+                    run_id, self.name, found["done"],
                 )  # fmt: skip
             raise
         except TimeoutError:

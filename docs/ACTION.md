@@ -62,7 +62,7 @@ The comment links to an HTML report with a screenshot of every problem. Viewing 
 | `source-dir` | `.` | Your site's code, used to name the file and line |
 | `ai-model` | | A second opinion on unclear cases, such as `gemini:gemini-helium` |
 | `ai-key` | | Your key for that provider, passed as `${{ secrets.YOUR_SECRET }}`. Pull requests from forks get no secrets, so they are checked without AI |
-| `dashboard-url` | | Also send the results to a [BharatReady website](DEPLOY.md), such as `https://bharatready.onrender.com` |
+| `dashboard-url` | | Also send the results to a [BharatReady website](DEPLOY.md), such as `https://bharatready.vercel.app` |
 | `allow-requests` | | POST addresses that are safe to call, one pattern per line |
 | `wait-seconds` | `60` | How long to wait for the site to start |
 | `name` | `site` | Set this if you check several sites in one repository |
@@ -120,7 +120,7 @@ permissions:
       - uses: RishabhPR77/BharatReady@v1
         with:
           url: http://127.0.0.1:3000/{lang}/
-          dashboard-url: https://your-site.onrender.com
+          dashboard-url: https://your-site.vercel.app
 ```
 
 There is no password to store. GitHub signs a short-lived token for each run, and the website checks it. Write `dashboard-url` exactly like the website's own address.

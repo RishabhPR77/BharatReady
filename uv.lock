@@ -323,6 +323,7 @@ source = { editable = "apps/web" }
 dependencies = [
     { name = "asyncpg" },
     { name = "bharatready", extra = ["ai"] },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx2" },
     { name = "itsdangerous" },
@@ -335,6 +336,7 @@ dependencies = [
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.32" },
     { name = "bharatready", extras = ["ai"], editable = "packages/core" },
+    { name = "cryptography", specifier = ">=45" },
     { name = "fastapi", specifier = ">=0.168" },
     { name = "httpx2", specifier = ">=2.18" },
     { name = "itsdangerous", specifier = ">=2.2" },

@@ -6,6 +6,7 @@ requires-python = ">=3.11"
 dependencies = [
     "asyncpg>=0.32",
     "bharatready[ai]",
+    "cryptography>=45",
     "fastapi>=0.168",
     "httpx2>=2.18",
     "itsdangerous>=2.2",

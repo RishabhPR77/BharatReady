@@ -8,7 +8,7 @@
   "nav_sites": "My sites",
   "nav_demo": "Example",
   "data_title": "Your data is safe",
-  "data_key": "Your AI key is used for one check and stays only in the server’s memory. It is never saved.",
+  "data_key": "Your AI key is used for one check and is never written to our database.",
   "sign_in_off": "Sign-in is not set up on this server, so only the example is available.",
   "new_title": "Check a website",
   "address": "Website address",
@@ -150,7 +150,7 @@
   "data_2": "Your reports are private",
   "data_2_text": "Only you see them, unless you share one. We keep your email address or GitHub name, your checks and their screenshots. Reports are deleted after {days} days, and you can delete everything at any time.",
   "data_3": "Your AI key is never saved",
-  "data_3_text": "It is used for one check and stays only in the server’s memory.",
+  "data_3_text": "It is used for one check and is never written to our database.",
   "enter": "Sign in",
   "register": "Create an account",
   "forgot": "Forgot your password?",
@@ -202,5 +202,6 @@
   "no_answer": "The server did not answer. Please try again.",
   "pause": "Pause the animation",
   "play": "Play the animation",
-  "close_demo": "Close this example report"
+  "close_demo": "Close this example report",
+  "progress_stay": "Keep this page open until the check is finished. If you close it, the check waits here for you."
 }

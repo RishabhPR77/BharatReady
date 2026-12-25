@@ -18,6 +18,9 @@ class Limits:
     runs_per_day: int = 10
     # Checks per day of one address by everybody, unless its owner starts them.
     host_per_day: int = 5
+    # Work for everybody together in 30 days. Vercel allows 4 hours of processor time and
+    # pauses all sites of the account after that, so stop well before. 0 means no limit.
+    hours_per_month: float = 0
     waiting: int = 20
     uploads_per_day: int = 50
     ai_requests: int = 20
@@ -46,6 +49,9 @@ class Settings:
     concurrency: int = 1
     # "host:port" values that may be checked although they are private. For development.
     allow_private: frozenset[str] = frozenset()
+    # The host only runs this program while it answers a request, as Vercel does. The page
+    # that shows the progress then keeps asking until the check is finished.
+    on_demand: bool = False
     limits: Limits = Limits()
 
     @property
@@ -59,7 +65,14 @@ class Settings:
 
 def from_environment() -> Settings:
     env = os.environ.get
-    base = env("BHARATREADY_BASE_URL") or env("RENDER_EXTERNAL_URL") or "http://localhost:8000"
+    on_demand = bool(env("VERCEL"))
+    vercel = env("VERCEL_PROJECT_PRODUCTION_URL")
+    base = (
+        env("BHARATREADY_BASE_URL")
+        or (vercel and f"https://{vercel}")
+        or env("RENDER_EXTERNAL_URL")
+        or "http://localhost:8000"
+    )
     secret = env("BHARATREADY_SECRET", "")
     if base.startswith("https://") and len(secret) < 32:
         raise SystemExit("Set BHARATREADY_SECRET to at least 32 random characters.")
@@ -74,6 +87,10 @@ def from_environment() -> Settings:
         github_secret=env("GITHUB_CLIENT_SECRET", ""),
         brevo_key=env("BREVO_API_KEY", "").strip(),
         mail_from=env("MAIL_FROM", "").strip(),
-        concurrency=int(env("BHARATREADY_CONCURRENCY", "1")),
+        concurrency=int(env("BHARATREADY_CONCURRENCY", "2" if on_demand else "1")),
+        on_demand=on_demand,
+        limits=Limits(
+            hours_per_month=float(env("BHARATREADY_HOURS_PER_MONTH", "3" if on_demand else "0"))
+        ),
         allow_private=frozenset(filter(None, env("BHARATREADY_ALLOW_PRIVATE", "").split(","))),
     )

@@ -1,45 +1,50 @@
 # Hosting the website for free
 
-One Docker image runs the pages, the API and the worker. It needs one Postgres database.
+One Docker image runs the pages, the API and the checks. It needs one Postgres database.
 
 | Part | Where | Free allowance (checked 25 December 2026) |
 |---|---|---|
-| Website and worker | [Render](https://render.com/docs/free) | 0.1 CPU, 512 MB memory, 750 hours a month |
+| Website and checks | [Vercel Hobby](https://vercel.com/docs/plans/hobby), as a [container](https://vercel.com/docs/functions/runtimes/container) (beta) | 1 processor, 2 GB memory, 4 hours of processor time a month |
 | Database | [Neon](https://neon.com/docs/introduction/plans) | 1 GB, 100 compute-hours a month |
 | Sign-in | GitHub | Free |
 | Emails with codes | [Brevo](https://www.brevo.com/pricing/) | 300 a day |
 
 **What free means here**
 
-- **Slow checks.** Three small pages in two languages took about a minute with 0.1 CPU. Large sites take much longer, and a very heavy page can run out of memory.
-- **It sleeps** after 15 minutes without visitors, and the next visit waits about a minute. A check that was interrupted goes on after that.
-- **If the memory runs out**, the server restarts and the check goes on from the last finished page. After three restarts it is given up.
-
-With a card for the identity check, Oracle's free server is much faster. See [Your own server](#your-own-server).
+- **It starts when someone visits.** After 5 quiet minutes the next visit waits until the container has started.
+- **A check goes on while its page is open.** Vercel stops every request after 5 minutes, so a check works in turns of 4 minutes. The page asks for the next turn, which goes on from the last finished page. A closed page means the check waits.
+- **Checks stop after 3 hours of work in 30 days.** Vercel pauses *all* sites of an account that uses up its 4 hours, so BharatReady stops first. Pages and old reports still open.
+- **Personal use only.** Vercel's free plan does not allow commercial sites.
 
 ## Steps
 
 1. **Database.** Create a project on [Neon](https://neon.com), in Singapore to be close to the website. Copy its connection string.
-2. **Website.** On [Render](https://dashboard.render.com/blueprints), choose **New Blueprint** and pick this repository. It reads `render.yaml`. Paste the connection string as `DATABASE_URL`. Leave the two GitHub values empty for now.
-3. **Look at the address** Render gives you, such as `https://bharatready.onrender.com`. The example report already works there.
+2. **Website.** On [Vercel](https://vercel.com/new), import this repository. `Dockerfile.vercel` tells Vercel to build the container, and `vercel.json` puts it in Singapore. Before you deploy, add these environment variables:
+   - `PORT`: `8000`
+   - `DATABASE_URL`: the connection string
+   - `BHARATREADY_SECRET`: at least 32 random characters
+3. **Look at the address** Vercel gives you, such as `https://bharatready.vercel.app`. The example report already works there.
 4. **Sign-in.** On GitHub, open **Settings → Developer settings → OAuth Apps → New OAuth App**.
    - Homepage URL: your address
    - Authorization callback URL: your address followed by `/auth/callback`
-5. Create a client secret there. In Render, open **Environment** and fill in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-6. **Accounts with an email address.** On [Brevo](https://www.brevo.com), confirm a sender address and create an API key. In Render, set `BREVO_API_KEY` to the key and `MAIL_FROM` to the sender address. If emails do not arrive, look for a line that starts with "Brevo refused an email" in Render's log.
+5. Create a client secret there. In Vercel, add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
+6. **Accounts with an email address.** On [Brevo](https://www.brevo.com), confirm a sender address and create an API key. In Vercel, set `BREVO_API_KEY` to the key and `MAIL_FROM` to the sender address. Vercel sends from changing addresses, so Brevo must not be set to block unknown IP addresses. If emails do not arrive, look for a line that starts with "Brevo refused an email" in Vercel's log.
 
-Do not add a payment method to Render or Neon. Without one, they pause the service at the limit instead of charging you.
+Changed variables work after the next deployment: open **Deployments** and choose **Redeploy**.
+
+Do not add a payment method to Vercel or Neon. Without one, they pause the service at the limit instead of charging you.
 
 ## Settings
 
 | Variable | Meaning |
 |---|---|
 | `DATABASE_URL` | Postgres connection string |
-| `BHARATREADY_SECRET` | At least 32 random characters, for sign-in cookies. Render makes one. Changing it signs everyone out and gives confirmed sites a new text |
-| `BHARATREADY_BASE_URL` | The public address. Not needed on Render |
+| `BHARATREADY_SECRET` | At least 32 random characters, for sign-in cookies. Changing it signs everyone out and gives confirmed sites a new text |
+| `BHARATREADY_BASE_URL` | The public address. Not needed on Vercel |
 | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in with GitHub |
 | `BREVO_API_KEY`, `MAIL_FROM` | Accounts with an email address. Without these and the GitHub values, only the example is shown |
 | `BHARATREADY_CONCURRENCY` | Pages open at once. Use 1 for each 512 MB of memory |
+| `BHARATREADY_HOURS_PER_MONTH` | How long checks may work in 30 days, for all visitors together. 3 on Vercel, no limit elsewhere |
 | `BHARATREADY_ALLOW_PRIVATE` | `host:port` values on a private network that may be checked, for development only |
 
 ## Backup and restore
@@ -68,7 +73,7 @@ Keep these values: the database only accepts the first password it was given.
 ## How it is protected
 
 - **Private networks:** visitors choose which address the server opens. All browser traffic goes through a small proxy that looks up each name once, refuses anything that is not public, and connects to exactly that address. Redirects, images and WebSockets go through it too.
-- **AI keys:** a visitor's key stays in memory until their check ends. It is never written to the database, a report or a log. If the server restarts, the check finishes without AI and says so.
+- **AI keys:** a visitor's key stays in memory until their check ends. It is never written to the database, a report or a log. If the server restarts, the check finishes without AI and says so. On Vercel, where the next request may reach another copy of the program, the key goes back to the visitor's own browser instead: encrypted, for one check and one hour, and out of reach for scripts.
 - **Passwords** are stored as scrypt hashes. An account exists only after its owner typed the code from the email, in the same browser. A code works for 15 minutes and five tries. A new password ends all earlier sign-ins. Registering and "Forgot your password?" look the same whether or not an address has an account.
 - **Text from checked sites** is escaped, and the page's security policy blocks scripts and styles inside it.
 - **Reports are private** unless their owner shares them. Nothing asks for access to anyone's code.

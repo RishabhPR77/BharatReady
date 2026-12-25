@@ -837,6 +837,91 @@ async def test_stopping_the_server_hands_the_run_back(
 
 
 @needs_database
+async def test_checks_go_on_in_turns(
+    settings: Settings, shop: ThreadingHTTPServer, fake_ai: None
+) -> None:
+    """On hosts that only run while a request is open."""
+    app = create_app(replace(settings, on_demand=True, concurrency=1))
+    async with app.router.lifespan_context(app):
+        site = Site(app)
+        client, other = await site.visitor(7), await site.visitor(8)
+        wanted = {
+            "url": address(shop),
+            "languages": ["hi"],
+            "ai": {"provider": "gemini", "key": KEY, "model": "gemini-helium"},
+        }
+        answer = await client.post("/api/runs", json=wanted)
+        run_id = answer.json()["id"]
+        cookie = answer.headers["set-cookie"]
+        assert KEY not in cookie and "HttpOnly" in cookie and f"/api/runs/{run_id}/work" in cookie
+        assert not site.worker.keys and KEY.encode() not in await everything(site.pool)
+        work = f"/api/runs/{run_id}/work"
+        assert f'data-work="{work}"' in (await client.get(f"/en/runs/{run_id}")).text
+        assert (await other.post(work)).status_code == 404
+
+        # Nothing happens by itself, and a turn that is cut off is not lost.
+        assert await site.pool.fetchval("SELECT status FROM runs") == "waiting"
+        turn = asyncio.create_task(site.worker.turn(run_id, 60))
+        while not await site.pool.fetchval("SELECT done FROM runs"):
+            await asyncio.sleep(0.05)
+        turn.cancel()
+        await asyncio.gather(turn, return_exceptions=True)
+        run = await site.pool.fetchrow("SELECT * FROM runs")
+        assert (run["status"], run["attempts"]) == ("waiting", 0) and run["done"]
+
+        # Two open pages do not get in each other's way.
+        both = await asyncio.gather(client.post(work), client.post(work))
+        assert [a.status_code for a in both] == [200, 200]
+        run = await site.finished(run_id, 1)
+        assert run["status"] == "done", run["error"]
+        assert "Test reason." in str(run["report"]) and not site.worker.keys
+        assert "ai" not in client.cookies  # The browser forgets the key too.
+        assert KEY.encode() not in await everything(site.pool)
+
+        # A check that never gets further is given up.
+        stuck = await add_run(site.pool, url=address(shop), settings=run["settings"], attempts=3)
+        await site.worker.turn(stuck, 60)
+        assert await site.pool.fetchval("SELECT status FROM runs WHERE id = $1", stuck) == "failed"
+
+
+@needs_database
+async def test_the_monthly_limit(settings: Settings, shop: ThreadingHTTPServer) -> None:
+    app = create_app(replace(settings, on_demand=True, limits=Limits(hours_per_month=1)))
+    async with app.router.lifespan_context(app):
+        site = Site(app)
+        client = await site.visitor(7)
+        wanted = {"url": address(shop), "languages": ["hi"]}
+        run_id = (await client.post("/api/runs", json=wanted)).json()["id"]
+        await client.post(f"/api/runs/{run_id}/work")
+        assert (await site.finished(run_id, 1))["status"] == "done"
+        # The time counts, also when the check is deleted.
+        await client.post(f"/api/runs/{run_id}/delete")
+        assert 0.5 < await db.hours_used(site.pool) * 3600 < 60
+        waiting = (await client.post("/api/runs", json=wanted)).json()["id"]
+        await site.pool.execute("INSERT INTO turns (id, seconds) VALUES ('x', 3600)")
+        full = await client.post("/api/runs", json=wanted)
+        assert full.status_code == 503 and "this month" in full.text
+        await client.post(f"/api/runs/{waiting}/work")
+        assert "this month" in (await site.finished(waiting, 1))["error"]
+        # Next month it goes on.
+        await site.pool.execute("UPDATE turns SET at = now() - interval '31 days'")
+        assert (await client.post("/api/runs", json=wanted)).status_code == 200
+
+
+@needs_database
+async def test_abandoned_checks_block_nobody(settings: Settings, shop: ThreadingHTTPServer) -> None:
+    app = create_app(replace(settings, on_demand=True))
+    async with app.router.lifespan_context(app):
+        site = Site(app)
+        client, wanted = await site.visitor(7), {"url": address(shop), "languages": ["hi"]}
+        for _ in range(20):
+            await add_run(site.pool, user=9, host="other.example")
+        assert (await client.post("/api/runs", json=wanted)).status_code == 503
+        await site.pool.execute("UPDATE runs SET created_at = now() - interval '20 minutes'")
+        assert (await client.post("/api/runs", json=wanted)).status_code == 200
+
+
+@needs_database
 async def test_backup_and_restore(settings: Settings, shop: ThreadingHTTPServer) -> None:
     pool = await db.connect(settings.database_url)
     run_id = await add_run(pool, status="done", scores={"hi": 97}, report={"a": 'हिन्दी \\ "\n\t'})

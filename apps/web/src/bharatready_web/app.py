@@ -1,6 +1,7 @@
 """The website: pages for people, and a small API used by those pages and the Action."""
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import json
@@ -20,6 +21,7 @@ from bharatready.languages import LANGUAGES
 from bharatready.llm import PROVIDERS, AiError, try_out
 from bharatready.models import Report
 from bharatready.urls import SiteUrls
+from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -33,7 +35,7 @@ from bharatready_web import accounts, db, view
 from bharatready_web.config import Settings
 from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
 from bharatready_web.guard import GuardProxy, NotAllowed, resolve
-from bharatready_web.worker import AiChoice, Worker, finish
+from bharatready_web.worker import USED_UP, AiChoice, Worker, finish
 
 ONLINE = {p.id: p for p in PROVIDERS.values() if p.needs_key}
 HEADERS = {
@@ -50,6 +52,8 @@ HEADERS = {
 }
 BODY_LIMIT = 20_000
 REPORT_LIMIT = 3_000_000
+# Vercel stops a request after 300 seconds. The browser needs some of that to close.
+TURN = 240
 
 
 T = TypeVar("T", bound=BaseModel)
@@ -166,6 +170,9 @@ def create_app(settings: Settings) -> FastAPI:
     # Brevo's free plan sends 300 emails a day.
     mails, mails_from, all_mails = Often(4, 3600), Often(10, 3600), Often(250, 86400)
     demo_runs, demo_report = view.demo()
+    # Locks a visitor's AI key before their own browser keeps it for one check.
+    lock = hashlib.sha256(f"ai:{settings.secret}".encode()).digest()
+    locked = Fernet(base64.urlsafe_b64encode(lock))
     demo_images = Path(str(files("bharatready_web").joinpath("demo/images")))
 
     @asynccontextmanager
@@ -173,10 +180,11 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.pool = await db.connect(settings.database_url)
         app.state.worker = Worker(app.state.pool, settings)
         await db.clean_up(app.state.pool, limits.keep_days)
-        task = asyncio.create_task(app.state.worker.forever())
+        task = None if settings.on_demand else asyncio.create_task(app.state.worker.forever())
         yield
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         await app.state.pool.close()
 
     app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
@@ -202,6 +210,9 @@ def create_app(settings: Settings) -> FastAPI:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if not request.url.path.startswith(("/static/", "/demo/")):
             response.headers["Cache-Control"] = "private, no-store"
+        elif response.status_code == 200:
+            # Vercel's network keeps a copy until the next version is published.
+            response.headers["Cache-Control"] = "public, max-age=300, s-maxage=86400"
         return response
 
     app.add_middleware(
@@ -248,7 +259,7 @@ def create_app(settings: Settings) -> FastAPI:
     def page(ui: str, name: str, user: Any, status: int = 200, **values: Any) -> HTMLResponse:
         html = pages.get_template(name).render(
             t=view.translator(ui), ui=ui, user=user, native=view.NATIVE,
-            signs=view.SIGNS, limits=limits,
+            signs=view.SIGNS, limits=limits, on_demand=settings.on_demand,
             can_sign_in=bool(settings.github_id or settings.can_mail),
             with_github=bool(settings.github_id), with_email=settings.can_mail,
             path=values.pop("path", ""), **values,
@@ -475,8 +486,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     def may_mail(request: Request, email: str) -> None:
         mails.check(email)
-        # Set by the network in front of Render, which replaces what a visitor sends.
-        if visitor_ip := request.headers.get("cf-connecting-ip"):
+        # Set by the network in front of this server, which replaces what a visitor sends.
+        network = "x-vercel-forwarded-for" if settings.on_demand else "cf-connecting-ip"
+        if visitor_ip := request.headers.get(network):
             mails_from.check(visitor_ip)
         all_mails.check(0)
 
@@ -659,16 +671,16 @@ def create_app(settings: Settings) -> FastAPI:
         return {"models": found, "suggested": [m for m in found if m in suggested]}
 
     @app.post("/api/runs")
-    async def start(request: Request, user: Member) -> dict[str, str]:
+    async def start(request: Request, response: Response, user: Member) -> dict[str, str]:
         pool, wanted = request.app.state.pool, await fields(request, NewRun)
         host, port = site_of(wanted.url)
         languages = list(dict.fromkeys(wanted.languages))
         if not set(languages) <= set(LANGUAGES) - {"en"}:
             raise Problem("Choose languages from the list.")
         own = await confirmed(pool, user["id"], host)
-        most = limits.owner_languages if own else limits.languages
-        if len(languages) > most:
-            raise Problem(f"Choose at most {most} languages for this website.")
+        allowed = limits.owner_languages if own else limits.languages
+        if len(languages) > allowed:
+            raise Problem(f"Choose at most {allowed} languages for this website.")
         try:
             await resolve(host, port, settings.allow_private)
         except NotAllowed as error:
@@ -690,9 +702,11 @@ def create_app(settings: Settings) -> FastAPI:
             counts = await connection.fetchrow(
                 """SELECT count(*) FILTER (WHERE user_id = $1 AND label = '') AS mine,
                           count(*) FILTER (WHERE host = $2 AND label = '') AS site,
-                          count(*) FILTER (WHERE status IN ('waiting', 'running')) AS open
+                          count(*) FILTER (WHERE status IN ('waiting', 'running')
+                              AND (NOT $3 OR coalesce(seen_at, created_at)
+                                  > now() - interval '15 minutes')) AS open
                    FROM runs WHERE created_at > now() - interval '1 day'""",
-                user["id"], host,
+                user["id"], host, settings.on_demand,  # Nobody works on a page that was closed.
             )  # fmt: skip
             if counts["mine"] >= limits.runs_per_day:
                 raise Problem(f"You can start {limits.runs_per_day} checks a day.", 429)
@@ -700,6 +714,8 @@ def create_app(settings: Settings) -> FastAPI:
                 raise Problem("This website was already checked often today.", 429)
             if counts["open"] >= limits.waiting:
                 raise Problem("Many checks are waiting. Please try again later.", 503)
+            if (most := limits.hours_per_month) and await db.hours_used(connection) >= most:
+                raise Problem(USED_UP, 503)
             await connection.execute(
                 "INSERT INTO runs (id, user_id, url, host, settings) VALUES ($1, $2, $3, $4, $5)",
                 run_id, user["id"], wanted.url, host,
@@ -710,10 +726,41 @@ def create_app(settings: Settings) -> FastAPI:
                     "ai": f"{choice.provider}:{choice.model}" if choice else "",
                 },
             )  # fmt: skip
-            if choice:
+            if choice and not settings.on_demand:
                 request.app.state.worker.keys[run_id] = choice
+        if choice and settings.on_demand:
+            # The next request may reach another copy of this program, so the key cannot wait
+            # in memory. It goes back to the visitor's browser, which cannot read it.
+            text = json.dumps([choice.provider, choice.model, choice.key]).encode()
+            response.set_cookie(
+                "ai", locked.encrypt(text).decode(), max_age=3600, path=f"/api/runs/{run_id}/work",
+                secure=settings.https, httponly=True, samesite="strict",
+            )  # fmt: skip
         request.app.state.worker.wake.set()
         return {"id": run_id}
+
+    @app.post("/api/runs/{run_id}/work")
+    async def work(
+        request: Request, response: Response, run_id: str, user: Member
+    ) -> dict[str, str]:
+        """Lets the check go on for as long as one request may take."""
+        run = await readable(request, run_id, user)
+        if not settings.on_demand or run["user_id"] != user["id"]:
+            raise HTTPException(404)
+        worker = request.app.state.worker
+        with suppress(InvalidToken, ValueError):
+            text = locked.decrypt(request.cookies.get("ai", "").encode(), ttl=3600)
+            worker.keys[run_id] = AiChoice(*json.loads(text))
+        try:
+            await worker.turn(run_id, TURN)
+        finally:
+            worker.keys.pop(run_id, None)
+        status = await worker.pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id)
+        if status not in ("waiting", "running"):
+            response.delete_cookie(
+                "ai", path=request.url.path, secure=settings.https, httponly=True, samesite="strict"
+            )
+        return {}
 
     async def change(request: Request, user: Any, run_id: str, sql: str, *values: Any) -> None:
         if not await request.app.state.pool.fetchval(

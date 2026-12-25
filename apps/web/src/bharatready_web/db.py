@@ -73,6 +73,11 @@ CREATE TABLE IF NOT EXISTS images (
     data bytea NOT NULL,
     PRIMARY KEY (run_id, name)
 );
+CREATE TABLE IF NOT EXISTS turns (   -- how long the checks took, also of deleted ones
+    id text PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now(),
+    seconds real NOT NULL
+);
 """
 TABLES = ("users", "sites", "runs", "images")
 # A worker that has been silent this long is gone, and another one may take its run.
@@ -108,13 +113,15 @@ async def connect(url: str) -> asyncpg.Pool:
     return pool
 
 
-async def claim(pool: asyncpg.Pool, worker: str) -> asyncpg.Record | None:
-    """Take the oldest run that nobody is working on. Two workers never get the same one."""
+async def claim(
+    pool: asyncpg.Pool, worker: str, run_id: str | None = None
+) -> asyncpg.Record | None:
+    """Take the oldest run that nobody is working on, or this one. No run goes to two workers."""
     await pool.execute(
         f"""UPDATE runs SET status = 'failed', progress = NULL, finished_at = now(),
                    error = 'It stopped several times and was given up.'
-            WHERE status = 'running' AND attempts >= $1
-              AND seen_at < now() - interval '{SILENT}'""",
+            WHERE attempts >= $1 AND (status = 'waiting'
+                  OR (status = 'running' AND seen_at < now() - interval '{SILENT}'))""",
         ATTEMPTS,
     )
     return await pool.fetchrow(
@@ -122,12 +129,19 @@ async def claim(pool: asyncpg.Pool, worker: str) -> asyncpg.Record | None:
                    attempts = attempts + 1
             WHERE id = (
                 SELECT id FROM runs
-                WHERE status = 'waiting'
-                   OR (status = 'running' AND seen_at < now() - interval '{SILENT}')
+                WHERE ($2::text IS NULL OR id = $2) AND (status = 'waiting'
+                   OR (status = 'running' AND seen_at < now() - interval '{SILENT}'))
                 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
             RETURNING *""",
         worker,
+        run_id,
     )
+
+
+async def hours_used(database: Any) -> float:
+    return float(await database.fetchval(
+        "SELECT coalesce(sum(seconds), 0) / 3600 FROM turns WHERE at > now() - interval '30 days'"
+    ))  # fmt: skip
 
 
 async def clean_up(pool: asyncpg.Pool, keep_days: int) -> None:
@@ -140,6 +154,7 @@ async def clean_up(pool: asyncpg.Pool, keep_days: int) -> None:
         f"UPDATE runs SET report = NULL WHERE report IS NOT NULL AND {old}", keep_days
     )
     await pool.execute("DELETE FROM codes WHERE expires_at < now()")
+    await pool.execute("DELETE FROM turns WHERE at < now() - interval '31 days'")
     await pool.execute("DELETE FROM runs WHERE created_at < now() - interval '1 year'")
 
 

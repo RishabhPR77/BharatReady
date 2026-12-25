@@ -252,4 +252,14 @@ if (progress) {
     setTimeout(look, 3000);
   };
   setTimeout(look, 1500);
+  // On some hosts the check only goes on while a request is open, so there always is one.
+  const work = async () => {
+    try {
+      await fetch(progress.dataset.work, { method: "POST" });
+    } catch {
+      // The next request goes on from the last finished page.
+    }
+    setTimeout(work, 3000);
+  };
+  if (progress.dataset.work) work();
 }
