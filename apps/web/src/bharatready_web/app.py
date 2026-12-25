@@ -198,6 +198,10 @@ def create_app(settings: Settings) -> FastAPI:
     app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(packages=[("bharatready_web", "static")]))
 
+    @app.get("/favicon.ico")
+    async def favicon() -> Response:
+        return RedirectResponse("/static/logo.png", 308)
+
     @app.middleware("http")
     async def protect(
         request: Request, following: Callable[[Request], Awaitable[Response]]

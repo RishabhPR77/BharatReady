@@ -424,6 +424,18 @@ def test_scores() -> None:
 
 
 @needs_database
+async def test_the_tab_shows_the_logo(site: Site) -> None:
+    client = await site.visitor()
+    old = await client.get("/favicon.ico", follow_redirects=True)
+    assert old.status_code == 200 and old.headers["content-type"] == "image/png"
+    home = (await client.get("/en/")).text
+    icon = await client.get(home.split('rel="icon" href="')[1].split('"')[0])
+    assert icon.status_code == 200 and "svg" in icon.headers["content-type"]
+    for ui in view.UI:
+        name = view.SIGNS.get(ui, "BharatReady")
+        assert (await client.get(f"/{ui}/privacy")).text.count(f'height="40">{name}<') == 2
+
+
 async def test_public_pages_and_protection(site: Site) -> None:
     client = await site.visitor()
     for path in ("/en/", "/hi/", "/en/demo", "/hi/demo", "/en/privacy", "/hi/privacy"):

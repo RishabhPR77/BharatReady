@@ -6,7 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ t("tagline") }}{% endblock %} · BharatReady</title>
 <meta name="description" content="{{ t('tagline') }}">
-<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+{# Browsers keep a tab icon for weeks. Raise the number when the logo changes. #}
+<link rel="icon" href="/static/icon.svg?v=2" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/logo.png">
 <link rel="stylesheet" href="/static/app.css">
 {% for code in native if code != ui %}<link rel="alternate" hreflang="{{ code }}" href="/{{ code }}/{{ path }}">
@@ -15,7 +16,7 @@
 </head>
 <body class="{% block kind %}inner{% endblock %}">
 <header>
-  <a class="brand" translate="no" href="/{{ ui }}/"><img src="/static/icon.svg" alt="" width="40" height="40">BharatReady</a>
+  <a class="brand" translate="no" href="/{{ ui }}/"><img src="/static/icon.svg" alt="" width="40" height="40">{{ signs.get(ui, "BharatReady") }}</a>
   <nav>
     <a href="/{{ ui }}/demo"{% if path == "demo" %} aria-current="page"{% endif %}>{{ icons_.icon("report") }}<span>{{ t("nav_demo") }}</span></a>
     {% if user %}
@@ -38,7 +39,7 @@
 {% endblock %}
 </main>
 <footer><div>
-  <span class="brand" translate="no"><img src="/static/icon.svg" alt="" width="40" height="40">BharatReady</span>
+  <span class="brand" translate="no"><img src="/static/icon.svg" alt="" width="40" height="40">{{ signs.get(ui, "BharatReady") }}</span>
   <span class="free">{{ t("free_note") }}</span>
   <a href="/{{ ui }}/privacy">{{ t("privacy") }}</a>
   <a href="https://github.com/RishabhPR77/BharatReady">{{ t("source_code") }}</a>
