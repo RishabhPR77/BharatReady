@@ -6,6 +6,6 @@ Free to use under the MIT licence of this repository.
 
 **`glossary_queries.tsv`**: 24 shop terms, each with three texts that mean the same in other words, or with a typing mistake. Used to score the glossary search.
 
-**As a dataset:** `uv run bharatready-share drafts` writes these pairs and all planted layout bugs as CSV files with a dataset card, already split into `validation` and `test`.
+**As a dataset:** [on Hugging Face](https://huggingface.co/datasets/rishabhptdr/bharatready-benchmark). `uv run bharatready-share drafts` writes these pairs and all planted layout bugs as CSV files with a dataset card, already split into `validation` and `test`.
 
 **Limits.** The project's author wrote these texts with an AI assistant, and no native speaker has reviewed them yet. They are short, clean and all about shopping. Half of the English texts are kept for the final score. The loaders in `bharatready_evals.meaning` decide which half, so please use the same split when comparing.
