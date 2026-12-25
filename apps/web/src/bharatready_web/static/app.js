@@ -22,16 +22,49 @@ async function post(address, body, button) {
     if (answer.ok) return data;
     show(data.error);
   } catch {
-    show("The server did not answer. Please try again.");
+    show($("message").dataset.lost);
   } finally {
     if (button) button.disabled = false;
   }
   return null;
 }
 
+// Asks before something is deleted. Escape and Cancel both mean no.
+function sure(text, action) {
+  const ask = $("ask");
+  $("ask-text").textContent = text;
+  $("ask-yes").textContent = action;
+  ask.returnValue = "no";
+  ask.showModal();
+  return new Promise((done) => {
+    ask.addEventListener("close", () => done(ask.returnValue === "yes"), { once: true });
+  });
+}
+
+for (const button of document.querySelectorAll(".peek")) {
+  button.addEventListener("click", () => {
+    const input = button.previousElementSibling;
+    const hidden = input.type === "password";
+    input.type = hidden ? "text" : "password";
+    button.setAttribute("aria-label", button.dataset[hidden ? "hide" : "show"]);
+    button.setAttribute("aria-pressed", String(hidden));
+  });
+}
+
+// The language menu closes like a menu: with Escape or a click next to it.
+const tongue = document.querySelector(".tongue");
+document.addEventListener("click", (event) => {
+  if (!tongue.contains(event.target)) tongue.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !tongue.open) return;
+  tongue.open = false;
+  tongue.querySelector("summary").focus();
+});
+
 for (const button of document.querySelectorAll("[data-post]")) {
   button.addEventListener("click", async () => {
-    if (button.dataset.sure && !confirm(button.dataset.sure)) return;
+    if (button.dataset.sure && !(await sure(button.dataset.sure, button.textContent))) return;
     const body = button.dataset.body ? JSON.parse(button.dataset.body) : {};
     const done = await post(button.dataset.post, body, button);
     if (!done) return;
@@ -46,16 +79,35 @@ for (const slider of document.querySelectorAll(".compare input")) {
   slider.addEventListener("input", () => pictures.style.setProperty("--cut", slider.value + "%"));
 }
 
-// The sign on the start page: the same letters, cut off and whole.
+// The sign on the start page: cut-off letters are repaired, one language after the other.
 const sign = $("sign");
-if (sign) {
-  const button = $("sign-button");
-  const set = (broken) => {
+if (sign && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  const [name, text, button] = [$("sign-name"), $("sign-text"), $("sign-button")];
+  const names = [...$("signs").children];
+  let at = names.findIndex((one) => one.lang === name.lang);
+  let broken = false;
+  let timer;
+  const step = () => {
+    broken = !broken;
+    if (broken) {
+      name.lang = names[at].lang;
+      name.textContent = names[at].textContent;
+      at = (at + 1) % names.length;
+    }
     sign.classList.toggle("broken", broken);
-    for (const part of [$("sign-text"), button]) part.textContent = part.dataset[broken ? "broken" : "fixed"];
+    text.textContent = text.dataset[broken ? "broken" : "fixed"];
+    timer = setTimeout(step, broken ? 2200 : 3000);
   };
-  set(true);
-  button.addEventListener("click", () => set(!sign.classList.contains("broken")));
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    const stop = Boolean(timer);
+    clearTimeout(timer);
+    timer = null;
+    button.textContent = stop ? "▶" : "❚❚";
+    button.setAttribute("aria-label", button.dataset[stop ? "play" : "pause"]);
+    if (!stop) step();
+  });
+  step();
 }
 
 const watcher = new IntersectionObserver((entries) => {

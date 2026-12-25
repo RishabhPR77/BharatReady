@@ -247,8 +247,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     def page(ui: str, name: str, user: Any, status: int = 200, **values: Any) -> HTMLResponse:
         html = pages.get_template(name).render(
-            t=view.translator(ui), ui=ui, user=user, native=view.NATIVE, limits=limits,
-            other="en" if ui == "hi" else "hi",
+            t=view.translator(ui), ui=ui, user=user, native=view.NATIVE,
+            signs=view.SIGNS, limits=limits,
             can_sign_in=bool(settings.github_id or settings.can_mail),
             with_github=bool(settings.github_id), with_email=settings.can_mail,
             path=values.pop("path", ""), **values,
@@ -310,8 +310,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/")
     async def root(request: Request) -> Response:
-        wanted = request.headers.get("accept-language", "").lower()
-        return RedirectResponse("/hi/" if wanted.startswith("hi") else "/en/", 302)
+        wanted = request.headers.get("accept-language", "").lower().split(",")
+        codes = [part.strip().split(";")[0].split("-")[0] for part in wanted]
+        return RedirectResponse(f"/{next((c for c in codes if c in view.UI), 'en')}/", 302)
 
     # Before the pages, because /{ui}/runs/... would match this address too.
     @app.get("/api/runs/{run_id}")
@@ -483,14 +484,22 @@ def create_app(settings: Settings) -> FastAPI:
         t = view.translator(ui if ui in view.UI else "en")
         if kind == "nothing" and where == "reset":
             return  # Nobody has this account, so there is nobody to write to.
+        home = f"{settings.base_url}/{ui}/"
+        rest: list[str] = []
         if kind == "nothing":
-            lines = [t("mail_known"), f"{settings.base_url}/{ui}/sign-in"]
-            await accounts.send(settings, email, t("mail_known_subject"), lines)
-            return
-        lines = [t("mail_code", code=code), t("mail_expires", minutes=accounts.MINUTES)]
-        await accounts.send(
-            settings, email, t("mail_subject", code=code), [*lines, t("mail_ignore")]
-        )
+            subject, first = t("mail_known_subject"), t("mail_known")
+            values = {"heading": subject, "link": f"{home}sign-in", "button": t("enter")}
+            text = f"{first}\n\n{home}sign-in"
+        else:
+            subject, first = t("mail_subject", code=code), t("mail_use")
+            rest = [t("mail_expires", minutes=accounts.MINUTES), t("mail_ignore")]
+            values = {"heading": t("mail_heading"), "code": code}
+            text = "\n\n".join([t("mail_code", code=code), first, *rest])
+        html = pages.get_template("mail.html").render(
+            {"code": "", **values}, ui=ui, subject=subject, first=first, rest=rest, home=home,
+            sign=view.SIGNS["hi" if ui == "en" else ui],
+        )  # fmt: skip
+        await accounts.send(settings, email, subject, text, html)
 
     waiting_mails: set[asyncio.Task[None]] = set()
 

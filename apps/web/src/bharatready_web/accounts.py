@@ -13,7 +13,6 @@ import logging
 import re
 import secrets
 import unicodedata
-from html import escape
 
 import httpx2
 
@@ -71,16 +70,14 @@ def seal(settings: Settings, request_id: str, code: str) -> str:
     return hmac.new(settings.secret.encode(), text, hashlib.sha256).hexdigest()
 
 
-async def send(settings: Settings, to: str, subject: str, lines: list[str]) -> None:
+async def send(settings: Settings, to: str, subject: str, text: str, html: str) -> None:
     """Send one email through Brevo."""
     message = {
         "sender": {"name": "BharatReady", "email": settings.mail_from},
         "to": [{"email": to}],
         "subject": subject,
-        "textContent": "\n\n".join(lines),
-        "htmlContent": "<html><body>"
-        + "".join(f'<p style="font-size:17px">{escape(line)}</p>' for line in lines)
-        + "</body></html>",
+        "textContent": text,
+        "htmlContent": html,
     }
     try:
         # Only connecting is tried again, so nobody gets the same email twice.

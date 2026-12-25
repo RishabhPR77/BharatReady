@@ -5,6 +5,7 @@
 {% block sign %}{% if demo %}>{{ t("demo_title") }}{% else %} class="address" translate="no">{{ run["label"] or report.url }}{% endif %}{% endblock %}
 {% block beside %}{% if demo %}<p class="lead">{{ t("demo_note") }}</p>{% elif run["link"] %}<p><a href="{{ run['link'] }}" rel="noopener noreferrer">{{ t("from_action") }}</a></p>{% endif %}{% endblock %}
 {% block main %}
+{% if demo %}<p class="close"><a class="button go" href="/{{ ui }}/"><span aria-hidden="true" translate="no">✕</span> <span>{{ t("close_demo") }}</span></a></p>{% endif %}
 <div class="overview">
 <section class="board">
 <ul>

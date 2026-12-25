@@ -143,7 +143,7 @@ Each phase ends with something that works and can be shown. We do not start the 
 | 2 | Built, and its push run is green on GitHub. Its exit test, a real pull request on GitHub, is still to run |
 | 3 | Partly built: number, "not", glossary and LaBSE checks, glossary search, translation files, Bengali in the demo shop, and [published scores](BENCHMARK.md#meaning). Back-translation with IndicTrans2 is included. Still to do: the judge for unclear cases, native-speaker review |
 | 4 | Built: explorer, sign-in by the user, proven repairs, source links and patches. [Scores](BENCHMARK.md#repairs). Users bring their own AI key for 11 providers, for a second opinion and shorter wording. Not scored on a real model yet. LangGraph and tracing were left out: the AI answers single questions and makes no decisions, so there is nothing for them to manage |
-| 5 | Built: website with sign-in, live progress, language grid, before/after slider, trends, scores, own AI key, confirmed sites, public example, resuming after a crash, backup and restore. English and Hindi, checked by BharatReady itself. [How to deploy](DEPLOY.md). Live at [bharatready.onrender.com](https://bharatready.onrender.com) |
+| 5 | Built: website with sign-in, live progress, language grid, before/after slider, trends, scores, own AI key, confirmed sites, public example, resuming after a crash, backup and restore. English and 12 Indian languages, checked by BharatReady itself. [How to deploy](DEPLOY.md). Live at [bharatready.onrender.com](https://bharatready.onrender.com) |
 | 6 | Partly built: the [MCP server](MCP.md) works with a real MCP client. The [shortening model](BENCHMARK.md#shorter-wording) is ready to train, but not trained or scored yet |
 | 7 | Partly built: [real software was checked](CASE_STUDY.md), with an [architecture write-up](ARCHITECTURE.md). Still to do: a demo video, reporting the finds to the projects, publishing the dataset |
 
@@ -182,7 +182,7 @@ The guide leaves this to its last phase. Moving it earlier gives you something r
 ### Phase 5: Hosted product
 - Dashboard: runs, language × check grid, before/after slider, trends, readiness score.
 - GitHub sign-in, domain verification, GitHub App, signed webhooks, rate limits.
-- Dashboard in English and Hindi, checked by BharatReady itself.
+- Dashboard in English and 12 Indian languages, checked by BharatReady itself. Native speakers still need to review the texts.
 - Public read-only demo that works without signing in.
 - **Exit:** a stranger can open the live link and understand a report, a killed worker resumes its run, and a backup restore has been tested.
 

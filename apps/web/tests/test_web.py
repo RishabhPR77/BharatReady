@@ -324,11 +324,14 @@ async def test_the_browser_gets_no_secrets(monkeypatch: pytest.MonkeyPatch) -> N
 # --- Pages ---------------------------------------------------------------------------
 
 
-def test_both_languages_have_the_same_texts() -> None:
-    english, hindi = view.STRINGS["en"], view.STRINGS["hi"]
-    assert english.keys() == hindi.keys()
+@pytest.mark.parametrize("ui", view.UI)
+def test_all_languages_have_the_same_texts(ui: str) -> None:
+    english, other = view.STRINGS["en"], view.STRINGS[ui]
+    assert english.keys() == other.keys()
     for key in english:
-        assert set(re.findall(r"{\w+}", english[key])) == set(re.findall(r"{\w+}", hindi[key])), key
+        gaps = [sorted(re.findall(r"{\w+}", texts[key])) for texts in (english, other)]
+        assert gaps[0] == gaps[1] and other[key].strip(), key
+    assert other["headline"].count("*") == 2
 
 
 def test_scores() -> None:
@@ -431,6 +434,25 @@ async def test_an_account_with_an_email_address(site: Site) -> None:
     for _ in range(8):
         await sign_in("asha@example.in", "guess")
     assert (await sign_in("asha@example.in", PASSWORD)).status_code == 429
+
+
+@needs_database
+@pytest.mark.parametrize("ui", ["en", "ta"])
+async def test_the_emails(site: Site, ui: str) -> None:
+    client = await site.visitor()
+    text = view.translator(ui)
+    for heading in ("mail_heading", "mail_known_subject"):
+        form = {"ui": ui, "email": f"{ui}@example.in", "password": PASSWORD, "again": PASSWORD}
+        assert (await client.post("/api/register", json=form)).status_code == 200
+        mail = Brevo.mails[-1]
+        assert f'<html lang="{ui}">' in mail["htmlContent"] and text(heading) in mail["htmlContent"]
+        if heading == "mail_heading":
+            code = last_code(f"{ui}@example.in")
+            assert f">{code}</td>" in mail["htmlContent"]
+            await client.post("/api/confirm", json={"ui": ui, "code": code})
+            await client.post("/api/sign-out", json={})
+        else:
+            assert f"/{ui}/sign-in" in mail["textContent"] and "/sign-in" in mail["htmlContent"]
 
 
 @needs_database
@@ -896,7 +918,10 @@ async def running(settings: Settings) -> AsyncIterator[str]:
         port = free.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
     app = create_app(replace(settings, base_url=url))
-    server = uvicorn.Server(uvicorn.Config(app, port=port, log_level="warning"))
+    # A closed browser can leave connections behind, so stopping has a time limit.
+    server = uvicorn.Server(
+        uvicorn.Config(app, port=port, log_level="warning", timeout_graceful_shutdown=2)
+    )
     task = asyncio.create_task(server.serve())
     while not server.started:
         await asyncio.sleep(0.05)
@@ -940,6 +965,13 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.get_by_text("Probably wrong").first.wait_for()
 
         await page.goto(f"{running}/hi/demo")
+        # The way back stays on the screen, also at the end of the long example.
+        await page.evaluate("scrollTo(0, document.body.scrollHeight / 2)")
+        close = page.get_by_role("link", name=view.STRINGS["hi"]["close_demo"])
+        assert await close.evaluate("e => e.getBoundingClientRect().top") >= 0
+        await close.click()
+        await page.wait_for_url("**/hi/")
+        await page.goto(f"{running}/hi/demo")
         slider = page.locator(".compare input").first
         old = page.locator(".compare .old").first
         await slider.scroll_into_view_if_needed()
@@ -947,7 +979,7 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await slider.fill("90")
         assert await old.evaluate("e => getComputedStyle(e).clipPath") != before
         wide = "document.documentElement.scrollWidth > innerWidth"
-        for path in ("en/", "hi/", "en/demo", "hi/demo", "hi/runs", "hi/sites"):
+        for path in (f"{ui}/{name}" for ui in view.UI for name in ("", "demo", "runs", "sites")):
             await page.goto(f"{running}/{path}")
             assert not await page.evaluate(wide), path
         assert problems == []
@@ -957,9 +989,10 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
 async def test_bharatready_checks_its_own_website(running: str) -> None:
     from bharatready.runner import Options, run
 
-    report = await run(Options(url=f"{running}/{{lang}}/", languages=["hi"], max_pages=5))
-    assert report.pages_checked >= 4 and not report.errors
-    assert [(i.kind, i.text, i.detail) for i in report.translation_issues()] == []
+    report = await run(Options(url=f"{running}/{{lang}}/", languages=[*view.UI[1:]], max_pages=5))
+    assert report.pages_checked >= 4 * len(view.UI) and not report.errors
+    found = {f"{i.lang} {i.kind}: {i.text} ({i.detail})" for i in report.translation_issues()}
+    assert not found, "\n".join(sorted(found)[:20])
 
 
 def test_the_example_is_complete() -> None:

@@ -5,23 +5,24 @@
 <div class="sky">
   <div class="hero">
     <div class="pitch">
-      <h1>{{ t("headline") }}</h1>
-      <p class="lead">{{ t("intro", count=languages|length) }}</p>
+      {% set head = t("headline").split("*") %}<h1>{{ head[0] }}<em>{{ head[1] }}</em>{{ head[2] }}</h1>
+      {% set lead = t("intro", count="*").split("*") %}<p class="lead">{{ lead[0] }}<b class="count">{{ languages|length }}</b>{{ lead[1] }}</p>
       <p class="actions">
         {% if user %}<a class="button go" href="#check">{{ t("check_mine") }}</a>
         {% elif can_sign_in %}<a class="button go" href="/{{ ui }}/sign-in">{{ t("check_mine") }}</a>{% endif %}
         <a class="button {{ 'quiet' if user or can_sign_in }}" href="/{{ ui }}/demo">{{ t("see_example") }}</a>
       </p>
-      <p>{{ t("sign_in_off") if not user and not can_sign_in else t("free_note") }}</p>
+      {% if not user and not can_sign_in %}<p>{{ t("sign_in_off") }}</p>{% endif %}<p class="free">{{ t("free_note") }}</p>
     </div>
     <div class="station" id="sign">
       <div class="signal" aria-hidden="true"><i class="red"></i><i class="green"></i></div>
       <div class="plate">
-        <div class="names" translate="no"><span class="top" lang="hi">भारत रेडी</span><span class="mid" lang="en">BHARATREADY</span><span class="low" lang="ta">பாரத் ரெடி</span></div>
+        <div class="names" translate="no"><span class="top" id="sign-name" lang="{{ 'hi' if ui == 'en' else ui }}">{{ signs['hi' if ui == 'en' else ui] }}</span><span class="mid" lang="en">BHARATREADY</span></div>
         <div class="sign-foot">
-          <span id="sign-text" role="status" data-broken="{{ t('sign_broken') }}" data-fixed="{{ t('sign_fixed') }}">{{ t("sign_broken") }}</span>
-          <button type="button" id="sign-button" data-broken="{{ t('sign_fix') }}" data-fixed="{{ t('sign_break') }}">{{ t("sign_fix") }}</button>
+          <span id="sign-text" data-broken="{{ t('sign_broken') }}" data-fixed="{{ t('sign_fixed') }}">{{ t("sign_fixed") }}</span>
+          <button type="button" id="sign-button" data-pause="{{ t('pause') }}" data-play="{{ t('play') }}" aria-label="{{ t('pause') }}" hidden>❚❚</button>
         </div>
+        <ul id="signs" hidden>{% for code, name in signs.items() %}<li lang="{{ code }}">{{ name }}</li>{% endfor %}</ul>
       </div>
       <div class="posts" aria-hidden="true"><i></i><i></i></div>
     </div>
@@ -40,7 +41,7 @@
   <div class="counter">
   <div class="part one">
     <label for="url">{{ t("address") }}</label>
-    <input id="url" name="url" type="url" required maxlength="500" autocomplete="url" aria-describedby="url-help">
+    <div class="field">{{ icons_.icon("site") }}<input id="url" name="url" type="url" required maxlength="500" autocomplete="url" aria-describedby="url-help"></div>
     <p id="url-help" class="soft" translate="no">{{ t("address_help") }}</p>
   </div>
   <fieldset class="part two">
@@ -59,7 +60,7 @@
     </div>
     <div id="ai-key" hidden>
       <label for="key">{{ t("ai_key") }}</label>
-      <input id="key" name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false">
+      <div class="field">{{ icons_.icon("key") }}<input id="key" name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
       <p class="soft">{{ t("data_key") }} {{ t("ai_limit", count=limits.ai_requests) }}
         <a id="key-page" href="https://example.in/" target="_blank" rel="noopener noreferrer">{{ t("ai_get_key") }}</a></p>
       <button type="button" class="quiet" id="load-models">{{ t("ai_load") }}</button>

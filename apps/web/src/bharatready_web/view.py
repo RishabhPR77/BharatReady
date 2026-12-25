@@ -13,16 +13,31 @@ from typing import Any
 from bharatready.models import Issue, Report
 from bharatready.report import KIND_NAMES
 
-UI = ("en", "hi")
-STRINGS: dict[str, dict[str, str]] = {
-    lang: json.loads(files("bharatready_web").joinpath(f"locales/{lang}.json").read_text("utf-8"))
-    for lang in UI
-}
 NATIVE = {
     "en": "English", "hi": "हिन्दी", "mr": "मराठी", "ne": "नेपाली", "bn": "বাংলা", "as": "অসমীয়া",
     "pa": "ਪੰਜਾਬੀ", "gu": "ગુજરાતી", "or": "ଓଡ଼ିଆ", "ta": "தமிழ்", "te": "తెలుగు", "kn": "ಕನ್ನಡ",
     "ml": "മലയാളം",
 }  # fmt: skip
+UI = tuple(NATIVE)
+# The name on the station sign.
+SIGNS = {
+    "hi": "भारत रेडी",
+    "mr": "भारत रेडी",
+    "ne": "भारत रेडी",
+    "bn": "ভারত রেডি",
+    "as": "ভাৰত ৰেডি",
+    "pa": "ਭਾਰਤ ਰੈਡੀ",
+    "gu": "ભારત રેડી",
+    "or": "ଭାରତ ରେଡି",
+    "ta": "பாரத் ரெடி",
+    "te": "భారత్ రెడీ",
+    "kn": "ಭಾರತ್ ರೆಡಿ",
+    "ml": "ഭാരത് റെഡി",
+}
+STRINGS: dict[str, dict[str, str]] = {
+    lang: json.loads(files("bharatready_web").joinpath(f"locales/{lang}.json").read_text("utf-8"))
+    for lang in UI
+}
 KINDS = tuple(KIND_NAMES)
 _WORST = ("breaks", "warning", "needs_review")
 

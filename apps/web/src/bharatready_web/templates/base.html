@@ -8,7 +8,8 @@
 <meta name="description" content="{{ t('tagline') }}">
 <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
-<link rel="alternate" hreflang="{{ other }}" href="/{{ other }}/{{ path }}">
+{% for code in native if code != ui %}<link rel="alternate" hreflang="{{ code }}" href="/{{ code }}/{{ path }}">
+{% endfor %}
 <script src="/static/app.js" defer></script>
 </head>
 <body class="{% block kind %}inner{% endblock %}">
@@ -23,7 +24,8 @@
     {% elif can_sign_in %}
     <a href="/{{ ui }}/sign-in"{% if path == "sign-in" %} aria-current="page"{% endif %}>{{ icons_.icon("out") }}<span>{{ t("enter") }}</span></a>
     {% endif %}
-    <a class="tongue" translate="no" lang="{{ other }}" href="/{{ other }}/{{ path }}">{{ t("other_language") }}</a>
+    <details class="tongue"><summary aria-label="{{ t('language') }}: {{ native[ui] }}">{{ icons_.icon("site") }}<span translate="no">{{ native[ui] }}</span></summary>
+      <div class="tongues" translate="no">{% for code, name in native.items() %}<a lang="{{ code }}" href="/{{ code }}/{{ path }}"{% if code == ui %} aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}</div></details>
   </nav>
 </header>
 <main>
@@ -35,9 +37,10 @@
 </main>
 <footer><div>
   <span class="brand" translate="no">BharatReady</span>
-  <span>{{ t("free_note") }}</span>
+  <span class="free">{{ t("free_note") }}</span>
   <a href="https://github.com/RishabhPR77/BharatReady">{{ t("source_code") }}</a>
 </div></footer>
-<p id="message" role="alert" hidden></p>
+<p id="message" role="alert" data-lost="{{ t('no_answer') }}" hidden></p>
+<dialog id="ask"><p id="ask-text"></p><form method="dialog"><button class="quiet" value="no">{{ t("cancel") }}</button><button class="danger" value="yes" id="ask-yes"></button></form></dialog>
 </body>
 </html>

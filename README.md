@@ -112,7 +112,7 @@ Claude Code, VS Code, Cursor and other assistants can run the checks through the
 
 **Live: [bharatready.onrender.com](https://bharatready.onrender.com).** It runs on free hosting, so the first visit can take a minute.
 
-The same checks without installing anything: sign in with GitHub, enter an address, and watch the report fill up. It works in English and Hindi, and has a public example report.
+The same checks without installing anything: sign in with your email or GitHub, enter an address, and watch the report fill up. It works in English and 12 Indian languages, and has a public example report.
 
 Try it on your computer with Docker, then open <http://localhost:8000>:
 
