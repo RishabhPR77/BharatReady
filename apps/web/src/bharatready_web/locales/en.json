@@ -3,6 +3,7 @@
   "intro": "BharatReady opens your website in {count} Indian languages. It finds text that is cut off, broken or not translated, and shows you how to fix it.",
   "see_example": "See an example report",
   "sign_in": "Sign in with GitHub",
+  "google": "Continue with Google",
   "sign_out": "Sign out",
   "nav_runs": "My checks",
   "nav_sites": "My sites",
@@ -222,5 +223,17 @@
   "mail_link": "The link works once, and only for {minutes} minutes.",
   "known_account": "This email address already has an account. Please sign in.",
   "no_account": "This email address has no account yet. You can create one here.",
-  "link_over": "This link no longer works. Please ask for a new one."
+  "link_over": "This link no longer works. Please ask for a new one.",
+  "privacy": "Privacy policy",
+  "privacy_lead": "What BharatReady keeps, why, and how you can delete it.",
+  "privacy_you": "What we keep about you",
+  "privacy_you_text": "Your email address or GitHub name, so that you can sign in, and your checks. From Google we take only your email address and your Google ID, for the same reason. We never see your Google or GitHub password. A password you choose here is stored only in a form that nobody can read.",
+  "privacy_time": "How long we keep it",
+  "privacy_time_text": "Reports and screenshots: {days} days. Scores: one year. Your account: until you delete it under My account. Everything else is deleted with it.",
+  "privacy_help": "Who else handles your data",
+  "privacy_help_text": "We do not sell data or show ads. Vercel runs this website, Neon stores the data and Brevo sends our emails. If you use your own AI key, the texts of the checked pages go to the AI company you choose.",
+  "privacy_cookies": "Cookies",
+  "privacy_cookies_text": "We use them only to keep you signed in, and to hold your AI key, encrypted, while a check runs. We do not track you.",
+  "privacy_ask": "Questions",
+  "privacy_ask_text": "Ask us on GitHub"
 }

@@ -41,6 +41,11 @@ class Settings:
     github_url: str = "https://github.com"
     github_api: str = "https://api.github.com"
     github_tokens: str = "https://token.actions.githubusercontent.com"
+    # Both are needed.
+    google_id: str = ""
+    google_secret: str = field(default="", repr=False)
+    google_url: str = "https://accounts.google.com"
+    google_tokens: str = "https://oauth2.googleapis.com"
     # Accounts with an email address. Both are needed.
     brevo_key: str = field(default="", repr=False)
     mail_from: str = ""
@@ -57,6 +62,14 @@ class Settings:
     @property
     def can_mail(self) -> bool:
         return bool(self.brevo_key and self.mail_from)
+
+    @property
+    def with_google(self) -> bool:
+        return bool(self.google_id and self.google_secret)
+
+    @property
+    def can_sign_in(self) -> bool:
+        return bool(self.github_id or self.with_google or self.can_mail)
 
     @property
     def https(self) -> bool:
@@ -85,6 +98,8 @@ def from_environment() -> Settings:
         secret=secret or secrets.token_urlsafe(32),
         github_id=env("GITHUB_CLIENT_ID", ""),
         github_secret=env("GITHUB_CLIENT_SECRET", ""),
+        google_id=env("GOOGLE_CLIENT_ID", "").strip(),
+        google_secret=env("GOOGLE_CLIENT_SECRET", "").strip(),
         brevo_key=env("BREVO_API_KEY", "").strip(),
         mail_from=env("MAIL_FROM", "").strip(),
         concurrency=int(env("BHARATREADY_CONCURRENCY", "2" if on_demand else "1")),

@@ -25,6 +25,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS email text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password text;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS version int NOT NULL DEFAULT 0;  -- of the sign-ins
 CREATE UNIQUE INDEX IF NOT EXISTS users_by_email ON users (email);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS google text;  -- Google's number for this person
+CREATE UNIQUE INDEX IF NOT EXISTS users_by_google ON users (google);
 CREATE TABLE IF NOT EXISTS codes (
     id text PRIMARY KEY,             -- known only to the browser that asked
     kind text NOT NULL CHECK (kind IN ('register', 'reset', 'nothing')),

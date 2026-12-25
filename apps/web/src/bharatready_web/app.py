@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
-from bharatready_web import accounts, db, view
+from bharatready_web import accounts, db, google, view
 from bharatready_web.config import Settings
 from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
 from bharatready_web.guard import GuardProxy, NotAllowed, resolve
@@ -269,7 +269,7 @@ def create_app(settings: Settings) -> FastAPI:
             t=view.translator(ui), said=partial(view.message, ui),
             ui=ui, user=user, native=view.NATIVE,
             signs=view.SIGNS, limits=limits, on_demand=settings.on_demand,
-            can_sign_in=bool(settings.github_id or settings.can_mail),
+            can_sign_in=settings.can_sign_in, with_google=settings.with_google,
             with_github=bool(settings.github_id), with_email=settings.can_mail,
             path=values.pop("path", ""), **values,
         )  # fmt: skip
@@ -344,6 +344,10 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/{ui}/")
     async def home(ui: Ui, user: Visitor) -> Response:
         return page(ui, "home.html", user, providers=ONLINE, languages=[*LANGUAGES][1:])
+
+    @app.get("/{ui}/privacy")
+    async def privacy(ui: Ui, user: Visitor) -> Response:
+        return page(ui, "privacy.html", user, path="privacy")
 
     @app.get("/{ui}/demo")
     async def demo(ui: Ui, user: Visitor) -> Response:
@@ -435,16 +439,20 @@ def create_app(settings: Settings) -> FastAPI:
         return RedirectResponse(sign_in_url(settings, state), 302)
 
     @app.get("/auth/callback")
-    async def callback(request: Request, code: str = "", state: str = "") -> Response:
+    async def callback(
+        request: Request, code: str = "", state: str = "", error: str = ""
+    ) -> Response:
         expected, ui = request.session.pop("sign_in", ["", "en"])
         request.state.ui = ui
         # Without this check, someone could sign a visitor in to the wrong account.
         if not expected or not hmac.compare_digest(expected.encode(), state.encode()):
             raise Problem("This sign-in has expired. Please try again.")
+        if error:  # They changed their mind.
+            return RedirectResponse(f"/{ui}/sign-in", 302)
         try:
             user, name = await account(settings, code)
-        except SignInError as error:
-            raise Problem(str(error), 502) from error
+        except SignInError as problem:
+            raise Problem(str(problem), 502) from problem
         await request.app.state.pool.execute(
             """INSERT INTO users (id, login) VALUES ($1, $2)
                ON CONFLICT (id) DO UPDATE SET login = excluded.login""",
@@ -452,6 +460,55 @@ def create_app(settings: Settings) -> FastAPI:
         )  # fmt: skip
         await enter(request, user)
         return RedirectResponse(f"/{ui}/", 302)
+
+    @app.get("/login/google")
+    async def google_login(request: Request, ui: str = "en") -> Response:
+        if not settings.with_google:
+            raise Problem("Sign-in is not set up on this server.", 503)
+        state = secrets.token_urlsafe(24)
+        request.session["google"] = [state, ui if ui in view.UI else "en"]
+        return RedirectResponse(google.sign_in_url(settings, state), 302)
+
+    @app.get("/auth/google")
+    async def google_callback(
+        request: Request, code: str = "", state: str = "", error: str = ""
+    ) -> Response:
+        expected, ui = request.session.pop("google", ["", "en"])
+        request.state.ui = ui
+        if not expected or not hmac.compare_digest(expected.encode(), state.encode()):
+            raise Problem("This sign-in has expired. Please try again.")
+        if error:
+            return RedirectResponse(f"/{ui}/sign-in", 302)
+        try:
+            person = await google.person(settings, code)
+        except SignInError as problem:
+            raise Problem(str(problem), 502) from problem
+        user = await google_user(request.app.state.pool, person)
+        if user is None:
+            # Only the password proves that this account is theirs.
+            return RedirectResponse(elsewhere(request, ui, "sign-in", person.email)["go"], 302)
+        await enter(request, user)
+        return RedirectResponse(f"/{ui}/", 302)
+
+    async def google_user(pool: Any, person: google.Person) -> int | None:
+        """Their account: known already, the one with the same email address, or a new one."""
+        known = await pool.fetchval("SELECT id FROM users WHERE google = $1", person.id)
+        if known is None and person.sure:
+            known = await pool.fetchval(
+                "UPDATE users SET google = $1 WHERE email = $2 AND google IS NULL RETURNING id",
+                person.id, person.email,
+            )  # fmt: skip
+        if known is None:
+            known = await pool.fetchval(
+                """INSERT INTO users (id, login, email, google) VALUES ($1, $2, $2, $3)
+                   ON CONFLICT DO NOTHING RETURNING id""",
+                new_number(), person.email, person.id,
+            )  # fmt: skip
+        return known if known is None else int(known)
+
+    def new_number() -> int:
+        """Negative, so that it can never be the number of a GitHub account."""
+        return -1 - secrets.randbits(62)
 
     async def enter(request: Request, user: int) -> None:
         request.session.clear()
@@ -467,7 +524,7 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(404)
         if name == "change" and settings.can_mail:
             pass  # Its link also works for somebody who is signed in, or on another device.
-        elif user or not (settings.can_mail or (settings.github_id and name == "sign-in")):
+        elif user or not (settings.can_mail or (settings.can_sign_in and name == "sign-in")):
             return RedirectResponse(f"/{ui}/", 302)
         email, note = "", ""
         if name in ("sign-in", "register") and (about := request.session.get("about")):
@@ -677,8 +734,7 @@ def create_app(settings: Settings) -> FastAPI:
     async def confirm(request: Request) -> dict[str, str]:
         wanted = await fields(request, Code)
         row = await use_code(request, wanted, "confirm")
-        # Negative, so that it can never be the number of a GitHub account.
-        user = -1 - secrets.randbits(62)
+        user = new_number()
         async with request.app.state.pool.acquire() as connection, connection.transaction():
             await finish_code(connection, wanted, row)
             made = await connection.fetchval(

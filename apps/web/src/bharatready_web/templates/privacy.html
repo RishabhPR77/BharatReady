@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ t("privacy") }}{% endblock %}
+{% block sign %}>{{ t("privacy") }}{% endblock %}
+{% block beside %}<p class="lead">{{ t("privacy_lead") }}</p>{% endblock %}
+{% block main %}
+<div class="desk pair">
+  <section><h2>{{ t("privacy_you") }}</h2><p>{{ t("privacy_you_text") }}</p></section>
+  <section><h2>{{ t("privacy_help") }}</h2><p>{{ t("privacy_help_text") }}</p></section>
+  <section><h2>{{ t("privacy_time") }}</h2><p>{{ t("privacy_time_text", days=limits.keep_days) }}</p></section>
+  <section><h2>{{ t("privacy_cookies") }}</h2><p>{{ t("privacy_cookies_text") }}</p>
+    <h2>{{ t("privacy_ask") }}</h2><p><a class="button" href="https://github.com/RishabhPR77/BharatReady/issues">{{ t("privacy_ask_text") }}</a></p></section>
+</div>
+{% endblock %}

@@ -101,6 +101,23 @@ class GitHub(BaseHTTPRequestHandler):
         self.reply({"id": number, "login": f"user{number}"})
 
 
+class Google(GitHub):
+    """Signs people in as the claims they bring as their code."""
+
+    def do_POST(self) -> None:
+        form = parse_qs(self.rfile.read(int(self.headers["content-length"])).decode())
+        good = form["client_secret"] == ["google-secret"] and form["code"][0].startswith("{")
+        claims = json.loads(form["code"][0]) if good else {}
+        token = jwt.encode(
+            {
+                "iss": "https://accounts.google.com", "aud": "google-app", "sub": "g1",
+                "exp": time.time() + 600, "email": "asha@gmail.com", "email_verified": True,
+            } | claims,
+            "k" * 32,
+        )  # fmt: skip
+        self.reply({"id_token": token} if good else {"error": "invalid_grant"})
+
+
 class Brevo(BaseHTTPRequestHandler):
     """Keeps the emails instead of sending them."""
 
@@ -144,6 +161,22 @@ def github() -> Iterator[str]:
     server.shutdown()
 
 
+@pytest.fixture(scope="module")
+def google() -> Iterator[str]:
+    server = background(ThreadingHTTPServer(("127.0.0.1", 0), Google))
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+async def by_google(client: httpx2.AsyncClient, **claims: object) -> httpx2.Response:
+    go = urlsplit((await client.get("/login/google?ui=ta")).headers["location"])
+    query = parse_qs(go.query)
+    assert query["redirect_uri"] == [f"{BASE}/auth/google"]
+    return await client.get(
+        "/auth/google", params={"code": json.dumps(claims), "state": query["state"][0]}
+    )
+
+
 class Site:
     def __init__(self, app: Any) -> None:
         self.app, self.pool, self.worker = app, app.state.pool, app.state.worker
@@ -170,10 +203,13 @@ class Site:
 
 
 @pytest.fixture
-def settings(database: str, github: str, brevo: str, shop: ThreadingHTTPServer) -> Settings:
+def settings(
+    database: str, github: str, google: str, brevo: str, shop: ThreadingHTTPServer
+) -> Settings:
     return Settings(
         database_url=database, base_url=BASE, github_id="app", github_secret="app-secret",
         github_url=github, github_api=github, github_tokens=github, concurrency=3,
+        google_id="google-app", google_secret="google-secret", google_tokens=google,
         brevo_key="mail-key", mail_from="hello@bharatready.example", brevo_url=brevo,
         allow_private=frozenset({f"127.0.0.1:{shop.server_port}"}),
     )  # fmt: skip
@@ -389,7 +425,7 @@ def test_scores() -> None:
 @needs_database
 async def test_public_pages_and_protection(site: Site) -> None:
     client = await site.visitor()
-    for path in ("/en/", "/hi/", "/en/demo", "/hi/demo"):
+    for path in ("/en/", "/hi/", "/en/demo", "/hi/demo", "/en/privacy", "/hi/privacy"):
         answer = await client.get(path)
         assert answer.status_code == 200, path
         assert "default-src 'none'" in answer.headers["content-security-policy"]
@@ -426,6 +462,7 @@ async def test_sign_in(site: Site) -> None:
 
 
 PASSWORD = "नमस्ते Tall mango 7!"
+PLACES = ("", "demo", "runs", "sites", "privacy")
 
 
 async def register(client: httpx2.AsyncClient, email: str, password: str = PASSWORD) -> Any:
@@ -490,6 +527,70 @@ async def test_the_emails(site: Site, ui: str) -> None:
     mail = Brevo.mails[-1]
     assert mail["subject"] == text("mail_change_subject")
     assert f"/{ui}/change#" in mail["textContent"] and f"/{ui}/change#" in mail["htmlContent"]
+
+
+@needs_database
+async def test_continue_with_google(site: Site) -> None:
+    async def who(client: httpx2.AsyncClient) -> int:
+        row = await site.pool.fetchrow("SELECT * FROM users WHERE google IS NOT NULL")
+        assert row["email"] in (await client.get("/en/account")).text
+        return int(row["id"])
+
+    first, again = await site.visitor(), await site.visitor()
+    assert "/login/google?ui=en" in (await first.get("/en/sign-in")).text
+    assert "/login/google?ui=en" in (await first.get("/en/register")).text
+    assert (await by_google(first)).headers["location"] == "/ta/"
+    number = await who(first)
+    assert number < 0
+    # The same person, also after changing the address at Google.
+    assert (await by_google(again, email="new@gmail.com")).status_code == 302
+    assert (
+        await who(again) == number and await site.pool.fetchval("SELECT count(*) FROM users") == 1
+    )
+    # They can also choose a password.
+    assert "/api/password-link" in (await first.get("/en/account")).text
+
+
+@needs_database
+async def test_google_and_an_account_with_the_same_email(site: Site) -> None:
+    for email in ("ravi@gmail.com", "ravi@example.in"):
+        client = await site.visitor()
+        await register(client, email)
+        await client.post("/api/confirm", json={"ui": "en", "code": last_code(email)})
+    # Google runs Gmail, so this is the same person, and there is no second account.
+    client = await site.visitor()
+    assert (await by_google(client, sub="g2", email="Ravi@Gmail.com")).headers["location"] == "/ta/"
+    assert "ravi@gmail.com" in (await client.get("/en/account")).text
+    # Another address could have a new owner. So the password decides.
+    client = await site.visitor()
+    answer = await by_google(client, sub="g3", email="ravi@example.in")
+    assert answer.headers["location"] == "/ta/sign-in"
+    assert 'value="ravi@example.in"' in (await client.get("/ta/sign-in")).text
+    # Somebody else cannot take over an account that already belongs to a Google account.
+    client = await site.visitor()
+    answer = await by_google(client, sub="g4", email="ravi@gmail.com")
+    assert answer.headers["location"] == "/ta/sign-in"
+    assert await site.pool.fetchval("SELECT count(*) FROM users") == 2
+
+
+@needs_database
+async def test_google_sign_ins_that_must_fail(site: Site) -> None:
+    client = await site.visitor()
+    for wrong in (
+        {"email_verified": False}, {"aud": "another-app"}, {"iss": "https://evil.example"},
+        {"exp": 1}, {"email": "no address"},
+    ):  # fmt: skip
+        answer = await by_google(client, **wrong)
+        assert answer.status_code == 502, wrong
+        assert view.message("ta", "Google did not confirm the sign-in.")[0] in answer.text
+    assert (await client.get("/auth/google?code=x&state=guess")).status_code == 400
+    # Whoever presses Cancel comes back to the sign-in page.
+    for login, back in (("/login/google", "/auth/google"), ("/login", "/auth/callback")):
+        go = (await client.get(login)).headers["location"]
+        state = parse_qs(urlsplit(go).query)["state"][0]
+        answer = await client.get(f"{back}?error=access_denied&state={state}")
+        assert answer.headers["location"] == "/en/sign-in"
+    assert await site.pool.fetchval("SELECT count(*) FROM users") == 0
 
 
 @needs_database
@@ -1175,7 +1276,7 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await slider.fill("90")
         assert await old.evaluate("e => getComputedStyle(e).clipPath") != before
         wide = "document.documentElement.scrollWidth > innerWidth"
-        for path in (f"{ui}/{name}" for ui in view.UI for name in ("", "demo", "runs", "sites")):
+        for path in (f"{ui}/{name}" for ui in view.UI for name in PLACES):
             await page.goto(f"{running}/{path}")
             assert not await page.evaluate(wide), path
         assert problems == []
@@ -1185,8 +1286,8 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
 async def test_bharatready_checks_its_own_website(running: str) -> None:
     from bharatready.runner import Options, run
 
-    report = await run(Options(url=f"{running}/{{lang}}/", languages=[*view.UI[1:]], max_pages=5))
-    assert report.pages_checked >= 4 * len(view.UI) and not report.errors
+    report = await run(Options(url=f"{running}/{{lang}}/", languages=[*view.UI[1:]], max_pages=6))
+    assert report.pages_checked >= 5 * len(view.UI) and not report.errors
     found = {f"{i.lang} {i.kind}: {i.text} ({i.detail})" for i in report.translation_issues()}
     assert not found, "\n".join(sorted(found)[:20])
 
