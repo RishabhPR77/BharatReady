@@ -31,7 +31,7 @@
   {% endif %}
   {% if path in ("confirm", "reset") %}
     <label for="code">{{ t("code") }}</label>
-    <input id="code" name="code" class="code" required inputmode="numeric" maxlength="7" autocomplete="one-time-code">
+    <div class="digits"><input id="code" name="code" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" autofocus>{% for _ in range(6) %}<span aria-hidden="true"></span>{% endfor %}</div>
   {% endif %}
   {% if path == "sign-in" %}
     <label for="password">{{ t("password") }}</label>

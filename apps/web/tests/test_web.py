@@ -1128,7 +1128,10 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.get_by_text("The passwords match.").wait_for()
         await page.get_by_role("button", name="Create an account").click()
         await page.wait_for_url("**/en/confirm")
-        await page.get_by_label("Code from the email").fill(last_code("asha@example.in"))
+        # The cursor is in the first of the six boxes already.
+        sent = last_code("asha@example.in")
+        await page.keyboard.type(f"{sent[:3]} {sent[3:]}")
+        assert await page.locator(".digits span").all_inner_texts() == list(sent)
         await page.get_by_role("button", name="Confirm my email").click()
         await page.get_by_label("Website address").fill(address(shop) + "cart")
         await page.get_by_role("radio", name="Gemini").check()

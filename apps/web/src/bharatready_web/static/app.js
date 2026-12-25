@@ -255,6 +255,27 @@ if (rules) {
   look();
 }
 
+// Six boxes for the code. They only show what is in the one real field that lies over them,
+// so that pasting, filling in from a message and screen readers work as usual.
+const code = $("code");
+if (code) {
+  const boxes = [...code.parentElement.querySelectorAll("span")];
+  const show = () => {
+    const digits = code.value.replace(/\D/g, "").slice(0, boxes.length);
+    if (code.value !== digits) code.value = digits;
+    boxes.forEach((box, n) => {
+      box.textContent = digits[n] || "";
+      box.classList.toggle("next", n === Math.min(digits.length, boxes.length - 1));
+    });
+  };
+  const toEnd = () => code.setSelectionRange(code.value.length, code.value.length);
+  code.addEventListener("input", show);
+  code.addEventListener("focus", toEnd);
+  code.addEventListener("click", toEnd);
+  show();
+  code.focus();
+}
+
 // The key of a link from an email. It is behind the #, so no server log contains it.
 if ($("key")) {
   $("key").value = location.hash.slice(1);
