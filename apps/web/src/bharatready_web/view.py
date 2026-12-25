@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -51,6 +52,30 @@ def translator(ui: str) -> Callable[..., str]:
         return text
 
     return translate
+
+
+def _pattern(english: str) -> re.Pattern[str]:
+    return re.compile(re.sub(r"\\\{\d\\\}", "(.+?)", re.escape(english)))
+
+
+# Messages about something that went wrong. They are written in English where they happen,
+# also in the checker itself, and translated here just before a visitor sees them.
+MESSAGES: list[tuple[re.Pattern[str], dict[str, str]]] = [
+    (_pattern(english), others)
+    for english, others in json.loads(
+        files("bharatready_web").joinpath("messages.json").read_text("utf-8")
+    ).items()
+]
+
+
+def message(ui: str, english: str) -> tuple[str, str]:
+    """The message for this visitor, and the language it is in now."""
+    for pattern, others in MESSAGES:
+        if ui in others and (found := pattern.fullmatch(english)):
+            pieces = re.split(r"\{(\d)\}", others[ui])
+            pieces[1::2] = [found[int(number)] for number in pieces[1::2]]
+            return "".join(pieces), ui
+    return english, "en"
 
 
 def india(when: datetime) -> str:

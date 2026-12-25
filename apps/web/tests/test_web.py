@@ -11,6 +11,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
+from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlsplit
 
@@ -322,6 +323,41 @@ async def test_the_browser_gets_no_secrets(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 # --- Pages ---------------------------------------------------------------------------
+
+
+def test_messages_are_translated() -> None:
+    others = set(view.UI) - {"en"}
+    code = "".join(
+        path.read_text("utf-8")
+        for folder in (files("bharatready_web"), files("bharatready"))
+        for path in Path(str(folder)).glob("*.py")
+    )
+    table = json.loads(files("bharatready_web").joinpath("messages.json").read_text("utf-8"))
+    for english, texts in table.items():
+        assert set(texts) == others, english
+        # Still written like this somewhere, or the translation would never be used.
+        longest = max(re.split(r"\{\d\}", english), key=len).strip()
+        assert longest in code, english
+        for text in texts.values():
+            assert re.findall(r"\{\w+\}", text) == re.findall(r"\{\w+\}", english)
+    assert view.message("hi", "You can start 10 checks a day.")[0].count("10") == 1
+    assert (
+        view.message("ta", "Mistral AI did not accept the key. Check it at https://a.b")[1] == "ta"
+    )
+    assert view.message("ta", "Something new") == ("Something new", "en")
+    assert view.message("en", "Please sign in first.") == ("Please sign in first.", "en")
+
+
+@needs_database
+async def test_visitors_see_messages_in_their_language(site: Site) -> None:
+    client = await site.visitor()
+    answer = await client.post("/api/runs", json={}, headers={"x-language": "ta"})
+    assert answer.status_code == 401 and "உள்நுழையுங்கள்" in answer.json()["error"]
+    page = await client.get("/hi/runs")
+    assert page.status_code in (302, 401) and ("पहले साइन इन" in page.text or page.is_redirect)
+    member = await site.visitor(7)
+    run_id = await add_run(site.pool, status="failed", error="It took too long.")
+    assert '<p lang="bn">এতে খুব' in (await member.get(f"/bn/runs/{run_id}")).text
 
 
 @pytest.mark.parametrize("ui", view.UI)

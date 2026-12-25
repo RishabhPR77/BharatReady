@@ -15,7 +15,7 @@ async function post(address, body, button) {
   try {
     const answer = await fetch(address, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Language": document.documentElement.lang },
       body: JSON.stringify(body || {}),
     });
     const data = await answer.json();

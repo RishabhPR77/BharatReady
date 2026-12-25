@@ -4,8 +4,8 @@
 {% block page %}
 <div class="sky">
   <div class="hero">
+    {% set head = t("headline").split("*") %}<h1>{{ head[0] }}<em>{{ head[1] }}</em>{{ head[2] }}</h1>
     <div class="pitch">
-      {% set head = t("headline").split("*") %}<h1>{{ head[0] }}<em>{{ head[1] }}</em>{{ head[2] }}</h1>
       {% set lead = t("intro", count="*").split("*") %}<p class="lead">{{ lead[0] }}<b class="count">{{ languages|length }}</b>{{ lead[1] }}</p>
       <p class="actions">
         {% if user %}<a class="button go" href="#check">{{ t("check_mine") }}</a>

@@ -11,6 +11,7 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from functools import partial
 from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
@@ -258,7 +259,8 @@ def create_app(settings: Settings) -> FastAPI:
 
     def page(ui: str, name: str, user: Any, status: int = 200, **values: Any) -> HTMLResponse:
         html = pages.get_template(name).render(
-            t=view.translator(ui), ui=ui, user=user, native=view.NATIVE,
+            t=view.translator(ui), said=partial(view.message, ui),
+            ui=ui, user=user, native=view.NATIVE,
             signs=view.SIGNS, limits=limits, on_demand=settings.on_demand,
             can_sign_in=bool(settings.github_id or settings.can_mail),
             with_github=bool(settings.github_id), with_email=settings.can_mail,
@@ -292,12 +294,13 @@ def create_app(settings: Settings) -> FastAPI:
     # --- Errors --------------------------------------------------------------------
 
     def failure(request: Request, message: str | None, status: int) -> Response:
-        if request.url.path.startswith(("/api/", "/static/")):
-            return JSONResponse({"error": message or "Not found."}, status)
-        ui = request.url.path.split("/")[1]
-        return page(
-            ui if ui in view.UI else "en", "error.html", None, status, message=message
-        )  # fmt: skip
+        first = request.url.path.split("/")[1]
+        wanted = (first, request.headers.get("x-language"), getattr(request.state, "ui", None))
+        ui = next((code for code in wanted if code in view.UI), "en")
+        text, lang = view.message(ui, message or "")
+        if first in ("api", "static"):
+            return JSONResponse({"error": text or "Not found."}, status)
+        return page(ui, "error.html", None, status, message=text, message_lang=lang)
 
     @app.exception_handler(Problem)
     async def on_problem(request: Request, error: Problem) -> Response:
@@ -421,6 +424,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/auth/callback")
     async def callback(request: Request, code: str = "", state: str = "") -> Response:
         expected, ui = request.session.pop("sign_in", ["", "en"])
+        request.state.ui = ui
         # Without this check, someone could sign a visitor in to the wrong account.
         if not expected or not hmac.compare_digest(expected.encode(), state.encode()):
             raise Problem("This sign-in has expired. Please try again.")

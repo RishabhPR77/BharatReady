@@ -2,6 +2,6 @@
 {% block title %}{{ t("error_title") }}{% endblock %}
 {% block sign %}>{{ t("error_title") }}{% endblock %}
 {% block beside %}
-{% if message %}<p class="lead" lang="en" translate="no">{{ message }}</p>{% else %}<p class="lead">{{ t("not_found") }}</p>{% endif %}
+{% if message %}<p class="lead" lang="{{ message_lang }}">{{ message }}</p>{% else %}<p class="lead">{{ t("not_found") }}</p>{% endif %}
 <p><a class="button go" href="/{{ ui }}/">{{ t("back_home") }}</a></p>
 {% endblock %}
