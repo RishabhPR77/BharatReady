@@ -24,3 +24,5 @@ h1 { margin: 0 0 18px; font-size: 28px }
   font-weight: 700;
   font-family: inherit;
 }
+
+.pay:lang(ta) { white-space: normal; line-height: 1.6 }
