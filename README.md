@@ -34,9 +34,19 @@ It also opens the English page as a control. Problems that English has too are l
 
 It fails only on problems the pull request adds, and keeps one comment up to date. It can also open a pull request with the CSS repairs that worked in the browser, for you to review. [Full setup](docs/ACTION.md).
 
-## Try it on your computer
+## Check your website in one line
 
-You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
+With [uv](https://docs.astral.sh/uv/getting-started/installation/), nothing else to install. It is [on PyPI](https://pypi.org/project/bharatready/):
+
+```
+uvx bharatready check "https://your-site.in/{lang}/" --langs hi,ta --fix
+```
+
+Put `{lang}` where the language goes in your address. The first run also downloads the browser. Only check sites you own or have permission to test.
+
+## Try the demo shop
+
+This runs from the source code. You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
 
 ```
 uv sync
@@ -48,8 +58,6 @@ In a second terminal:
 ```
 uv run bharatready check "http://127.0.0.1:8800/{lang}/" --langs hi,ta
 ```
-
-The first check also downloads the browser.
 
 The demo shop has no known bugs, so this finds nothing. To plant a few, put this in place of the address:
 

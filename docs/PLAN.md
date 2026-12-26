@@ -209,7 +209,7 @@ The guide leaves this to its last phase. Moving it earlier gives you something r
 
 ### After phase 7
 - **Dashboard** after signing in, and a "Use it with Claude" section with a real recording.
-- **One-line install:** a package for PyPI. GitHub publishes it without a stored password.
+- **One-line install:** [on PyPI](https://pypi.org/project/bharatready/). GitHub publishes it without a stored password.
 - **[MCP over the internet](MCP.md#over-the-internet):** nothing to install, with a personal token for one website.
 - **[Repairs as a pull request](ACTION.md#repairs-as-a-pull-request):** only tested CSS, only on its own branch, merged by a person.
 

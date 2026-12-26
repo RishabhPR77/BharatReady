@@ -49,7 +49,7 @@ The assistant needs to be able to send a header. The apps at claude.ai connect w
 One line. The first check also downloads the browser, which takes about a minute:
 
 ```
-claude mcp add bharatready -- uvx --from "bharatready[mcp] @ git+https://github.com/RishabhPR77/BharatReady@main#subdirectory=packages/core" bharatready mcp
+claude mcp add bharatready -- uvx "bharatready[mcp]" mcp
 ```
 
 | Tool | What it does |

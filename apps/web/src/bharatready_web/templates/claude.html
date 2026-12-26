@@ -1,4 +1,3 @@
-{% set from = '"bharatready[mcp] @ git+https://github.com/RishabhPR77/BharatReady@main#subdirectory=packages/core"' %}
 <div class="band yellow" id="claude"><div class="inside">
   <h2>{{ t("claude_title") }}</h2>
   <p class="lead">{{ t("claude_text") }}</p>
@@ -25,7 +24,7 @@
     <div class="way"><h4>{{ t("claude_net") }}</h4><p>{{ t("claude_net_text") }}</p>
       <a class="button dark" href="/{{ ui }}/{{ 'account' if user else 'sign-in' }}">{{ t("claude_net_go") }}</a></div>
     <div class="way"><h4>{{ t("claude_local") }}</h4><p>{{ t("claude_local_text") }}</p>
-      <div class="fix"><pre translate="no">{{ "claude mcp add bharatready -- uvx --from " ~ from ~ " bharatready mcp" }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div></div>
+      <div class="fix"><pre translate="no">claude mcp add bharatready -- uvx "bharatready[mcp]" mcp</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div></div>
   </div>
   <p><a class="button" href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/MCP.md">{{ t("claude_guide") }}</a></p>
 </div></div>

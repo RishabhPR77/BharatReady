@@ -93,7 +93,7 @@ Allow it once in your repository: **Settings > Actions > General > Allow GitHub 
 - **Only repairs that worked** when they were tried in the browser. They were tried on the running site, not from the changed file, so look at the page before you merge.
 - **It never merges,** and works only on its own branch, `bharatready/repairs-NAME`. If somebody else has added a commit there, it stops.
 - **Closing it means no.** The same set of repairs is not offered again.
-- **Your other checks** do not start by themselves on this pull request, because GitHub does not start workflows for changes made with its built-in token. Close and reopen the pull request to start them, or pass your own token as `github-token`.
+- **Your other checks** wait for you on this pull request, because GitHub's built-in token made it. Choose **Approve workflows to run** there to start them, or pass your own token as `github-token`.
 
 [Repair demo](../examples/README.md) shows the whole way with a small shop.
 
