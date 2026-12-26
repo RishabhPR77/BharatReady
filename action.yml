@@ -33,6 +33,9 @@ inputs:
   fix:
     description: "Try layout repairs, and show the ones that work"
     default: "false"
+  repair-pull-request:
+    description: "After a push to the default branch, offer the repairs that work as a pull request. Turns on fix. Needs the contents: write permission"
+    default: "false"
   source-dir:
     description: "Folder with your site's code, to name the file each problem is in"
     default: "."
@@ -104,7 +107,7 @@ runs:
         BR_KEEP: ${{ inputs.keep }}
         BR_GLOSSARY: ${{ inputs.glossary }}
         BR_EXPLORE: ${{ inputs.explore }}
-        BR_FIX: ${{ inputs.fix }}
+        BR_FIX: ${{ inputs.fix == 'true' || inputs.repair-pull-request == 'true' }}
         BR_SOURCE_DIR: ${{ inputs.source-dir }}
         BR_AI_MODEL: ${{ inputs.ai-model }}
         BR_AI_KEY: ${{ inputs.ai-key }}
@@ -142,6 +145,22 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         BR_DASHBOARD: ${{ inputs.dashboard-url }}
       run: bash "$GITHUB_ACTION_PATH/action/publish.sh"
+
+    # Never for a pull request, so code that nobody has looked at cannot cause a change.
+    - name: Offer the repairs as a pull request
+      if: >
+        inputs.repair-pull-request == 'true' && github.event_name != 'pull_request' &&
+        github.event_name != 'pull_request_target' && github.event_name != 'workflow_run' &&
+        github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      shell: bash
+      env:
+        BR_NAME: ${{ inputs.name }}
+        BR_JSON: ${{ steps.check.outputs.json }}
+        BR_REPORT_URL: ${{ steps.html.outputs.artifact-url }}
+        BR_SOURCE_DIR: ${{ inputs.source-dir }}
+        BR_BASE: ${{ github.event.repository.default_branch }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/action/repair.sh"
 
     - name: Prepare results for later runs
       if: github.event_name == 'push' && steps.check.outputs.result != 'incomplete'

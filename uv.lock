@@ -322,7 +322,7 @@ version = "0.1.0"
 source = { editable = "apps/web" }
 dependencies = [
     { name = "asyncpg" },
-    { name = "bharatready", extra = ["ai"] },
+    { name = "bharatready", extra = ["ai", "mcp"] },
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx2" },
@@ -335,7 +335,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.32" },
-    { name = "bharatready", extras = ["ai"], editable = "packages/core" },
+    { name = "bharatready", extras = ["ai", "mcp"], editable = "packages/core" },
     { name = "cryptography", specifier = ">=45" },
     { name = "fastapi", specifier = ">=0.168" },
     { name = "httpx2", specifier = ">=2.18" },

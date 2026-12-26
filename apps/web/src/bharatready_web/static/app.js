@@ -331,6 +331,23 @@ if (form) {
   };
   form.addEventListener("change", list);
   list();
+  // From the top of the dashboard down to the form, with the address already in it.
+  const fill = (url, languages) => {
+    form.elements.url.value = url;
+    if (languages) {
+      for (const box of form.querySelectorAll("[name=languages]")) box.checked = languages.includes(box.value);
+      list();
+    }
+    $("check").scrollIntoView();
+    form.querySelector(languages ? "button.go" : "[name=languages]").focus({ preventScroll: true });
+  };
+  $("quick")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    fill($("quick-url").value.trim());
+  });
+  for (const button of document.querySelectorAll(".again")) {
+    button.addEventListener("click", () => fill(button.dataset.url, button.dataset.languages.split(" ")));
+  }
   const forget = () => {
     models.replaceChildren();
     $("ai-model").hidden = true;
@@ -468,6 +485,19 @@ if (site) {
   site.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (await post("/api/sites", { host: site.elements.host.value }, event.submitter)) location.reload();
+  });
+}
+
+const maker = $("new-token");
+if (maker) {
+  maker.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const made = await post("/api/tokens", { host: maker.elements.host.value }, event.submitter);
+    if (!made) return;
+    maker.reset();
+    $("token").querySelector("pre").textContent = made.command;
+    $("token").hidden = false;
+    $("token").querySelector(".copy").focus();
   });
 }
 

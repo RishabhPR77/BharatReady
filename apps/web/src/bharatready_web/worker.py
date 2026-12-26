@@ -12,6 +12,7 @@ import secrets
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import asyncpg
 from bharatready.advice import review
@@ -183,6 +184,12 @@ class Worker:
                 ):  # fmt: skip
                     raise Gone
 
+            # An assistant's token is for one website, so a page may not lead it to another.
+            only = wanted.get("only")
+
+            def may_open(url: str) -> bool:
+                return not only or urlsplit(url).hostname == only
+
             async with GuardProxy(limits.megabytes, self.settings.allow_private) as proxy:
                 report = await run(
                     Options(
@@ -191,6 +198,7 @@ class Worker:
                         concurrency=self.settings.concurrency, fix=True, out=Path(folder),
                         keep=frozenset(wanted.get("keep", [])), llm=llm, ai_meaning=bool(llm),
                         proxy=proxy.url, browser_args=BROWSER_ARGS, timeout_ms=60_000, save=save,
+                        may_open=may_open,
                         resume=Progress.model_validate(found["progress"])
                         if found["progress"] else None,
                     )

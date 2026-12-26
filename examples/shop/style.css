@@ -1,0 +1,26 @@
+body { margin: 0; background: #f4efe6; color: #2a2118; font: 18px/1.6 "Nirmala UI", "Noto Sans Tamil", system-ui, sans-serif }
+main { max-width: 340px; margin: 0 auto; padding: 24px 20px }
+h1 { margin: 0 0 18px; font-size: 28px }
+.item { display: flex; gap: 14px; align-items: center; padding: 14px; background: #fff; border-radius: 14px }
+.item h2 { margin: 0; font-size: 18px }
+.item p { margin: 0; color: #6b5d4c }
+.item b { margin-left: auto }
+.photo { flex: none; width: 64px; height: 64px; border-radius: 10px; background: linear-gradient(135deg, #e8743b, #b5342c) }
+.total { display: flex; justify-content: space-between; margin: 22px 0; font-size: 20px }
+.free { color: #1c6b3a; text-align: center }
+
+.pay {
+  display: block;
+  width: 210px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #fff;
+  background: #1746a2;
+  border: 0;
+  border-radius: 10px;
+  font-size: 18px;
+  font-weight: 700;
+  font-family: inherit;
+}

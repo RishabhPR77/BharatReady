@@ -5,7 +5,7 @@ description = "The hosted version of BharatReady: a website that checks sites an
 requires-python = ">=3.11"
 dependencies = [
     "asyncpg>=0.32",
-    "bharatready[ai]",
+    "bharatready[ai,mcp]",
     "cryptography>=45",
     "fastapi>=0.168",
     "httpx2>=2.18",

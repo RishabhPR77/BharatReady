@@ -11,7 +11,8 @@ from typing import Any
 import pytest
 from bharatready.cli import app
 from bharatready.glossary import Glossary
-from bharatready.mcp_server import LOCAL, allowed, build
+from bharatready.mcp_server import LOCAL, allowed, build, summarize
+from bharatready.models import Issue, Report
 from demo_shop.server import serve
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
@@ -178,3 +179,15 @@ async def test_as_an_editor_uses_it(shop: ThreadingHTTPServer) -> None:
 
         gone = await client.call_tool("check_page", {"url": base.replace("cart", "missing")})
         assert gone.structured_content and "not a clean result" in words_of(gone)
+
+
+def test_thesummarize_counts_in_plain_words() -> None:
+    def report(*severities: str) -> Report:
+        issues = [
+            Issue.model_construct(severity=s, also_in_source=False, kind="cut_off", lang="ta")
+            for s in severities
+        ]
+        return Report.model_construct(issues=issues, pages_checked=3, seconds=2.0)
+
+    assert summarize(report("breaks")).startswith("1 confirmed problem and 0 to review.")
+    assert summarize(report("breaks", "warning")).startswith("2 confirmed problems and")

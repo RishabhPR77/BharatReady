@@ -5,7 +5,25 @@
 {% block beside %}<p class="lead">{{ t("signed_in_as") }} <strong class="address" translate="no">{{ user["login"] }}</strong></p>
 <p><button class="quiet" data-post="/api/sign-out">{{ t("sign_out") }}</button></p>{% endblock %}
 {% block main %}
-<div class="desk">
+<div class="desk pair">
+  <section class="wide" id="assistants">
+    <h2>{{ t("tok_title") }}</h2>
+    <p>{{ t("tok_text") }}</p>
+    <form id="new-token">
+      <label for="token-host">{{ t("sites_host") }}</label>
+      <div class="make"><div class="field">{{ icons_.icon("site") }}<input id="token-host" name="host" required maxlength="253" placeholder="example.in" translate="no" autocapitalize="off" spellcheck="false"></div>
+      <button>{{ t("claude_net_go") }}</button></div>
+    </form>
+    <div id="token" class="note good" role="status" hidden>
+      <p>{{ t("tok_once") }}</p>
+      <div class="fix"><pre translate="no"></pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div>
+    </div>
+    {% if tokens %}<ul class="tokens">{% for k in tokens %}
+      <li><strong class="address" translate="no">{{ k["host"] }}</strong><span class="soft">{% if k["used_at"] %}{{ t("tok_used") }}: <time datetime="{{ k['used_at'].isoformat() }}" translate="no">{{ k["used_at"]|india }}</time>{% else %}{{ t("tok_unused") }}{% endif %}</span>
+        <button class="danger" data-post="/api/tokens/{{ k['id'] }}/delete" data-sure="{{ t('tok_sure') }}">{{ t("tok_delete") }}</button></li>
+    {% endfor %}</ul>{% endif %}
+    <p><a href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/MCP.md">{{ t("claude_guide") }}</a></p>
+  </section>
   <section>
     <h2>{{ t("change_title") }}</h2>
     {% if user["email"] and with_email %}<p>{{ t("change_text") }}</p>

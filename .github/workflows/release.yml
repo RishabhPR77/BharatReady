@@ -1,0 +1,68 @@
+# Publishes the checker to PyPI when a version tag such as v0.1.0 is pushed.
+# PyPI trusts this file in this repository, so there is no password to store or lose.
+# The tag v1 is for the GitHub Action and does not start this.
+name: Release
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.11.26
+          enable-cache: false
+      - name: The tag must be the version in the package
+        run: |
+          version=$(uv version --package bharatready --short)
+          [[ "v$version" == "$GITHUB_REF_NAME" ]] || {
+            echo "::error::The tag is $GITHUB_REF_NAME but packages/core/pyproject.toml says $version."
+            exit 1
+          }
+      - run: uv build --package bharatready --out-dir dist
+      # Outside the repository, so it cannot find a file that is missing from the package.
+      - name: Try both files like somebody who installs them
+        run: |
+          cd "$RUNNER_TEMP"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends fonts-noto-core >/dev/null
+          mkdir site
+          printf '<html lang="hi"><body><p>नमस्ते दुनिया</p></body></html>' >site/index.html
+          python3 -m http.server 8900 --bind 127.0.0.1 --directory site >/dev/null 2>&1 &
+          for file in "$GITHUB_WORKSPACE"/dist/*.whl "$GITHUB_WORKSPACE"/dist/*.tar.gz; do
+            uvx --from "$file" bharatready check http://127.0.0.1:8900/ --langs hi --fix
+            uvx --from "bharatready[mcp] @ file://$file" python -c "import bharatready.mcp_server"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: dist/
+          if-no-files-found: error
+
+  # Apart from the build, so that only this short job may publish.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: dist
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.11.26
+          enable-cache: false
+      - run: uv publish --trusted-publishing always dist/*

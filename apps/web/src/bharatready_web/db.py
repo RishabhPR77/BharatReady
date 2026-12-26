@@ -75,12 +75,21 @@ CREATE TABLE IF NOT EXISTS images (
     data bytea NOT NULL,
     PRIMARY KEY (run_id, name)
 );
+CREATE TABLE IF NOT EXISTS tokens (  -- for AI assistants. See remote.py.
+    id text PRIMARY KEY,
+    user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE,
+    hash text NOT NULL UNIQUE,       -- the token itself is shown once and never stored
+    host text NOT NULL,              -- the only website it may open
+    created_at timestamptz NOT NULL DEFAULT now(),
+    used_at timestamptz
+);
 CREATE TABLE IF NOT EXISTS turns (   -- how long the checks took, also of deleted ones
     id text PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),
     seconds real NOT NULL
 );
 """
+# Codes and tokens are left out: after a restore, people make new ones.
 TABLES = ("users", "sites", "runs", "images")
 # A worker that has been silent this long is gone, and another one may take its run.
 SILENT = "90 seconds"
@@ -156,6 +165,9 @@ async def clean_up(pool: asyncpg.Pool, keep_days: int) -> None:
         f"UPDATE runs SET report = NULL WHERE report IS NOT NULL AND {old}", keep_days
     )
     await pool.execute("DELETE FROM codes WHERE expires_at < now()")
+    await pool.execute(
+        "DELETE FROM tokens WHERE coalesce(used_at, created_at) < now() - interval '90 days'"
+    )
     await pool.execute("DELETE FROM turns WHERE at < now() - interval '31 days'")
     await pool.execute("DELETE FROM runs WHERE created_at < now() - interval '1 year'")
 

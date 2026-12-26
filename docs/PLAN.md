@@ -207,6 +207,12 @@ The guide leaves this to its last phase. Moving it earlier gives you something r
 - Publish the benchmark dataset, a case study, a step-by-step demo on the website and an architecture write-up.
 - **Exit:** real-site precision is published next to the planted-bug score.
 
+### After phase 7
+- **Dashboard** after signing in, and a "Use it with Claude" section with a real recording.
+- **One-line install:** a package for PyPI. GitHub publishes it without a stored password.
+- **[MCP over the internet](MCP.md#over-the-internet):** nothing to install, with a personal token for one website.
+- **[Repairs as a pull request](ACTION.md#repairs-as-a-pull-request):** only tested CSS, only on its own branch, merged by a person.
+
 ## 6. Production checklist
 
 - **Quality:** unit, browser and end-to-end tests, plus a benchmark gate in CI.

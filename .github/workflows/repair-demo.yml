@@ -1,0 +1,25 @@
+# Shows the whole way from a cut-off button to a pull request that repairs it.
+# Start it by hand under Actions. See examples/README.md.
+name: Repair demo
+on: workflow_dispatch
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 -m http.server 8900 --bind 127.0.0.1 --directory examples/shop &
+      - uses: ./
+        with:
+          name: example-shop
+          url: http://127.0.0.1:8900/{lang}/cart/
+          languages: ta
+          max-pages: "1"
+          source-dir: examples/shop
+          fail-on: never
+          repair-pull-request: "true"

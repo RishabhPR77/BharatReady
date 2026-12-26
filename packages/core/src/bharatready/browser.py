@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
+import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
 
-from playwright.async_api import Browser, BrowserContext, Page, Route, async_playwright
+from playwright.async_api import (
+    Browser,
+    BrowserContext,
+    Error,
+    Page,
+    Route,
+    async_playwright,
+)
 
 from bharatready.languages import Language
 from bharatready.models import TextItem
@@ -33,23 +42,52 @@ _SECRET = re.compile(r"KEY|SECRET|TOKEN|PASSW|DATABASE|CREDENTIAL", re.IGNORECAS
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
+def download(headless: bool) -> None:
+    """Get the browser. Everything goes to stderr, because stdout may carry the MCP protocol."""
+    print("Getting the browser for the checks. This happens only once.", file=sys.stderr)
+    command = [sys.executable, "-m", "playwright", "install", "chromium"]
+    if headless:
+        command.append("--only-shell")  # Half the size, and enough without a window.
+    if subprocess.run(command, stdin=subprocess.DEVNULL, stdout=2, check=False).returncode:
+        raise ValueError(
+            "The browser could not be downloaded. Check the internet connection, or set "
+            "BHARATREADY_CHANNEL to chrome or msedge to use one you have."
+        )
+
+
 @asynccontextmanager
 async def launch(
-    headless: bool = True, proxy: str | None = None, args: Sequence[str] = ()
+    headless: bool = True,
+    proxy: str | None = None,
+    args: Sequence[str] = (),
+    install: bool = False,
 ) -> AsyncIterator[Browser]:
-    """Start Chromium. BHARATREADY_CHANNEL=msedge uses an installed browser instead."""
+    """Start Chromium. BHARATREADY_CHANNEL=msedge uses an installed browser instead.
+
+    install downloads Playwright's Chromium if it is missing.
+    """
     # Pages come from strangers, so the browser never gets this program's keys.
     env = {k: v for k, v in os.environ.items() if not _SECRET.search(k)}
     if sys.platform == "linux":
         env.setdefault("FONTCONFIG_FILE", str(files("bharatready").joinpath("fonts.conf")))
     async with async_playwright() as p:
-        browser = await p.chromium.launch(
-            channel=os.environ.get("BHARATREADY_CHANNEL") or None,
-            env={**env},
-            headless=headless,
-            proxy={"server": proxy} if proxy else None,
-            args=list(args),
-        )
+
+        async def start() -> Browser:
+            return await p.chromium.launch(
+                channel=os.environ.get("BHARATREADY_CHANNEL") or None,
+                env={**env},
+                headless=headless,
+                proxy={"server": proxy} if proxy else None,
+                args=list(args),
+            )
+
+        try:
+            browser = await start()
+        except Error as error:
+            if not install or "playwright install" not in error.message:
+                raise
+            await asyncio.to_thread(download, headless)
+            browser = await start()
         try:
             yield browser
         finally:

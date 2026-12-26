@@ -59,6 +59,7 @@ The comment links to an HTML report with a screenshot of every problem. Viewing 
 | `glossary` | | CSV file of approved words in your repository |
 | `explore` | `false` | Also open menus, tabs and dialogs |
 | `fix` | `false` | Try layout repairs. Working ones appear in the comment, and in the data download as `fixes.css` and `fixes.patch` |
+| `repair-pull-request` | `false` | Offer working repairs as a pull request. See [below](#repairs-as-a-pull-request) |
 | `source-dir` | `.` | Your site's code, used to name the file and line |
 | `ai-model` | | A second opinion on unclear cases, such as `gemini:gemini-helium` |
 | `ai-key` | | Your key for that provider, passed as `${{ secrets.YOUR_SECRET }}`. Pull requests from forks get no secrets, so they are checked without AI |
@@ -69,6 +70,32 @@ The comment links to an HTML report with a screenshot of every problem. Viewing 
 | `comment` | `true` | Whether to comment |
 
 The `result` output is `passed`, `problems` or `incomplete`. The `report-url` output is the address of the report.
+
+## Repairs as a pull request
+
+BharatReady can open a pull request with the layout repairs it tested, for you to look at and merge.
+
+```yaml
+permissions:
+  contents: write
+  pull-requests: write
+
+      - uses: RishabhPR77/BharatReady@v1
+        with:
+          url: http://localhost:3000/{lang}/
+          repair-pull-request: "true"
+```
+
+Allow it once in your repository: **Settings > Actions > General > Allow GitHub Actions to create and approve pull requests**.
+
+- **When:** after a push to your default branch, or when you start the workflow by hand there. Never during a pull request, so code that nobody has read cannot cause a change.
+- **What:** it adds CSS rules at the end of stylesheets that are in your repository. It changes no other files.
+- **Only repairs that worked** when they were tried in the browser. They were tried on the running site, not from the changed file, so look at the page before you merge.
+- **It never merges,** and works only on its own branch, `bharatready/repairs-NAME`. If somebody else has added a commit there, it stops.
+- **Closing it means no.** The same set of repairs is not offered again.
+- **Your other checks** do not start by themselves on this pull request, because GitHub does not start workflows for changes made with its built-in token. Close and reopen the pull request to start them, or pass your own token as `github-token`.
+
+[Repair demo](../examples/README.md) shows the whole way with a small shop.
 
 ## Pull requests from forks
 

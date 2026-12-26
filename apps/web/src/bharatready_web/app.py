@@ -28,11 +28,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, PackageLoader, StrictUndefined
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.routing import Route
 
-from bharatready_web import accounts, db, google, view
+from bharatready_web import accounts, db, google, remote, view
 from bharatready_web.config import Settings
 from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
 from bharatready_web.guard import GuardProxy, NotAllowed, resolve
@@ -43,7 +45,8 @@ HEADERS = {
     # Nothing from other sites, and no scripts or styles inside the page itself, so text
     # from a checked website cannot run here even if escaping failed somewhere.
     "Content-Security-Policy": (
-        "default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; "
+        "default-src 'none'; img-src 'self'; media-src 'self'; font-src 'self'; "
+        "style-src 'self'; script-src 'self'; "
         "connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -55,6 +58,8 @@ BODY_LIMIT = 20_000
 REPORT_LIMIT = 3_000_000
 # Vercel stops a request after 300 seconds. The browser needs some of that to close.
 TURN = 240
+# Many AI assistants give up on an answer after a minute.
+ASSISTANT_TURN = 50
 
 
 T = TypeVar("T", bound=BaseModel)
@@ -177,6 +182,7 @@ def create_app(settings: Settings) -> FastAPI:
     guesses, all_guesses = Often(10, 900), Often(60, 60)
     # Brevo's free plan sends 300 emails a day.
     mails, mails_from, all_mails = Often(4, 3600), Often(10, 3600), Often(250, 86400)
+    assistants, new_tokens = Often(60, 60), Often(20, 3600)
     demo_runs, demo_report = view.demo()
     # Locks a visitor's AI key before their own browser keeps it for one check.
     lock = hashlib.sha256(f"ai:{settings.secret}".encode()).digest()
@@ -189,7 +195,12 @@ def create_app(settings: Settings) -> FastAPI:
         app.state.worker = Worker(app.state.pool, settings)
         await db.clean_up(app.state.pool, limits.keep_days)
         task = None if settings.on_demand else asyncio.create_task(app.state.worker.forever())
-        yield
+        app.state.remote = remote.Remote(
+            app.state.pool, settings.base_url, assistant_begins, assistant_waits,
+            assistants.check,
+        )  # fmt: skip
+        async with app.state.remote.running():
+            yield
         if task:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -208,10 +219,14 @@ def create_app(settings: Settings) -> FastAPI:
     ) -> Response:
         response: Response
         # Other sites cannot make a signed-in visitor's browser change anything here.
-        # Uploaded reports come from GitHub Actions and carry their own proof instead.
+        # Uploaded reports come from GitHub Actions and carry their own proof instead. So do
+        # AI assistants, which are not browsers and name no origin.
+        own_proof = request.url.path == "/api/reports" or (
+            request.url.path == "/mcp" and "origin" not in request.headers
+        )
         if (
             request.method not in ("GET", "HEAD")
-            and request.url.path != "/api/reports"
+            and not own_proof
             and request.headers.get("origin") != settings.base_url
         ):
             response = JSONResponse({"error": "This request came from another site."}, 403)
@@ -347,8 +362,10 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/{ui}/")
     async def home(ui: Ui, user: Visitor) -> Response:
+        if user:
+            return RedirectResponse(f"/{ui}/dashboard", 302)
         return page(
-            ui, "home.html", user, providers=ONLINE, languages=[*LANGUAGES][1:],
+            ui, "home.html", None, languages=[*LANGUAGES][1:],
             report=demo_report, images="/demo/images", **report_values(demo_report),
         )  # fmt: skip
 
@@ -377,18 +394,52 @@ def create_app(settings: Settings) -> FastAPI:
             "states": {lang: view.state(report, lang) for lang in report.languages},
         }  # fmt: skip
 
-    @app.get("/{ui}/runs")
-    async def runs(request: Request, ui: Ui, user: Visitor) -> Response:
-        if not user:
-            return RedirectResponse(f"/{ui}/", 302)
-        rows = await request.app.state.pool.fetch(
-            """SELECT id, url, host, label, status, done, total, scores, problems, created_at
+    async def checked(pool: Any, user: int) -> dict[str, list[Any]]:
+        """This visitor's checks for each website, newest first."""
+        rows = await pool.fetch(
+            """SELECT id, url, host, label, settings, status, done, total, scores, problems,
+                      created_at
                FROM runs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 200""",
-            user["id"],
+            user,
         )
         sites: dict[str, list[Any]] = {}
         for row in rows:
             sites.setdefault(row["label"].split(" (")[0] or row["url"], []).append(row)
+        return sites
+
+    @app.get("/{ui}/dashboard")
+    async def dashboard(request: Request, ui: Ui, user: Visitor) -> Response:
+        if not user:
+            return RedirectResponse(f"/{ui}/", 302)
+        sites = await checked(request.app.state.pool, user["id"])
+        # The latest finished check of each website, or else the latest one.
+        latest = [
+            (name, next((r for r in found if r["status"] == "done"), found[0]))
+            for name, found in sites.items()
+        ][:6]
+        reports = await request.app.state.pool.fetch(
+            "SELECT id, report FROM runs WHERE id = ANY($1) AND report IS NOT NULL",
+            [run["id"] for _, run in latest],
+        )
+        names = {run["id"]: name for name, run in latest}
+        everything = sorted(
+            (r for found in sites.values() for r in found),
+            key=lambda r: r["created_at"], reverse=True,
+        )  # fmt: skip
+        return page(
+            ui, "dashboard.html", user, path="dashboard", sites=latest, recent=everything[:5],
+            finished=bool(reports),
+            fixes=view.fix_first(
+                [(r["id"], names[r["id"]], Report.model_validate(r["report"])) for r in reports]
+            ),
+            providers=ONLINE, languages=[*LANGUAGES][1:],
+        )  # fmt: skip
+
+    @app.get("/{ui}/runs")
+    async def runs(request: Request, ui: Ui, user: Visitor) -> Response:
+        if not user:
+            return RedirectResponse(f"/{ui}/", 302)
+        sites = await checked(request.app.state.pool, user["id"])
         return page(
             ui, "runs.html", user, path="runs",
             sites=[(name, found, view.trends(found[::-1])) for name, found in sites.items()],
@@ -430,10 +481,14 @@ def create_app(settings: Settings) -> FastAPI:
         return page(ui, "sites.html", user, path="sites", sites=found, proof=proof(user["id"]))
 
     @app.get("/{ui}/account")
-    async def my_account(ui: Ui, user: Visitor) -> Response:
+    async def my_account(request: Request, ui: Ui, user: Visitor) -> Response:
         if not user:
             return RedirectResponse(f"/{ui}/", 302)
-        return page(ui, "me.html", user, path="account")
+        found = await request.app.state.pool.fetch(
+            "SELECT id, host, used_at FROM tokens WHERE user_id = $1 ORDER BY created_at",
+            user["id"],
+        )
+        return page(ui, "me.html", user, path="account", tokens=found)
 
     # --- Sign-in -------------------------------------------------------------------
 
@@ -717,6 +772,7 @@ def create_app(settings: Settings) -> FastAPI:
                    WHERE email = $1 RETURNING id""",
                 email, password,
             )  # fmt: skip
+            await connection.execute("DELETE FROM tokens WHERE user_id = $1", user)
         if user is None:
             raise says(wanted.ui, "link_over")
         await enter(request, user)
@@ -772,6 +828,7 @@ def create_app(settings: Settings) -> FastAPI:
                    WHERE email = $1 RETURNING id""",
                 row["email"], password,
             )  # fmt: skip
+            await connection.execute("DELETE FROM tokens WHERE user_id = $1", user)
         if user is None:
             raise says(wanted.ui, "code_over")
         await enter(request, user)
@@ -810,14 +867,17 @@ def create_app(settings: Settings) -> FastAPI:
         suggested = ONLINE[choice.provider].suggested
         return {"models": found, "suggested": [m for m in found if m in suggested]}
 
-    @app.post("/api/runs")
-    async def start(request: Request, response: Response, user: Member) -> dict[str, str]:
-        pool, wanted = request.app.state.pool, await fields(request, NewRun)
-        host, port = site_of(wanted.url)
-        languages = list(dict.fromkeys(wanted.languages))
+    async def begin(
+        user: int, url: str, wanted: list[str], *, pages: int | None = None, explore: bool = False,
+        choice: AiChoice | None = None, only: str = "",
+    ) -> str:  # fmt: skip
+        """Put a check in the queue, within all limits. "only" is the one host it may open."""
+        pool = app.state.pool
+        host, port = site_of(url)
+        languages = list(dict.fromkeys(wanted))
         if not set(languages) <= set(LANGUAGES) - {"en"}:
             raise Problem("Choose languages from the list.")
-        own = await confirmed(pool, user["id"], host)
+        own = await confirmed(pool, user, host)
         allowed = limits.owner_languages if own else limits.languages
         if len(languages) > allowed:
             raise Problem(f"Choose at most {allowed} languages for this website.")
@@ -827,14 +887,13 @@ def create_app(settings: Settings) -> FastAPI:
             raise Problem(str(error)) from error
         if await db.megabytes(pool) > limits.database_megabytes:
             raise Problem("The storage is full at the moment. Please try again later.", 503)
-        choice = None
-        if wanted.ai:
-            choice = ai_choice(wanted.ai)
-            model_lists.check(user["id"])
+        if choice:
+            model_lists.check(user)
             try:
                 await asyncio.to_thread(lambda: try_out(choice.open(2)))
             except AiError as error:
                 raise Problem(str(error)) from None
+        most_pages = limits.owner_pages if own else limits.pages
         run_id = secrets.token_urlsafe(12)
         async with pool.acquire() as connection, connection.transaction():
             # One at a time, so that quick clicks cannot get around the limits.
@@ -846,7 +905,7 @@ def create_app(settings: Settings) -> FastAPI:
                               AND (NOT $3 OR coalesce(seen_at, created_at)
                                   > now() - interval '15 minutes')) AS open
                    FROM runs WHERE created_at > now() - interval '1 day'""",
-                user["id"], host, settings.on_demand,  # Nobody works on a page that was closed.
+                user, host, settings.on_demand,  # Nobody works on a page that was closed.
             )  # fmt: skip
             if counts["mine"] >= limits.runs_per_day:
                 raise Problem(f"You can start {limits.runs_per_day} checks a day.", 429)
@@ -858,16 +917,26 @@ def create_app(settings: Settings) -> FastAPI:
                 raise Problem(USED_UP, 503)
             await connection.execute(
                 "INSERT INTO runs (id, user_id, url, host, settings) VALUES ($1, $2, $3, $4, $5)",
-                run_id, user["id"], wanted.url, host,
+                run_id, user, url, host,
                 {
                     "languages": languages, "source": "en",
-                    "pages": limits.owner_pages if own else limits.pages,
-                    "explore": own and wanted.explore,
-                    "ai": f"{choice.provider}:{choice.model}" if choice else "",
+                    "pages": min(pages or most_pages, most_pages),
+                    "explore": own and explore,
+                    "ai": f"{choice.provider}:{choice.model}" if choice else "", "only": only,
                 },
             )  # fmt: skip
             if choice and not settings.on_demand:
-                request.app.state.worker.keys[run_id] = choice
+                app.state.worker.keys[run_id] = choice
+        app.state.worker.wake.set()
+        return run_id
+
+    @app.post("/api/runs")
+    async def start(request: Request, response: Response, user: Member) -> dict[str, str]:
+        wanted = await fields(request, NewRun)
+        choice = ai_choice(wanted.ai) if wanted.ai else None
+        run_id = await begin(
+            user["id"], wanted.url, wanted.languages, explore=wanted.explore, choice=choice
+        )
         if choice and settings.on_demand:
             # The next request may reach another copy of this program, so the key cannot wait
             # in memory. It goes back to the visitor's browser, which cannot read it.
@@ -876,8 +945,66 @@ def create_app(settings: Settings) -> FastAPI:
                 "ai", locked.encrypt(text).decode(), max_age=3600, path=f"/api/runs/{run_id}/work",
                 secure=settings.https, httponly=True, samesite="strict",
             )  # fmt: skip
-        request.app.state.worker.wake.set()
         return {"id": run_id}
+
+    # --- AI assistants over the internet. See remote.py. ----------------------------
+
+    async def assistant_begins(
+        who: remote.Assistant, url: str, languages: list[str], pages: int
+    ) -> str:
+        try:
+            if site_of(url)[0] != who.host:
+                raise Problem(
+                    f"This token is only for {who.host}. The user can make another one under "
+                    "My account."
+                )
+            return await begin(who.user, url, languages, pages=pages, only=who.host)
+        except Problem as error:
+            raise ToolError(str(error)) from error
+
+    async def assistant_waits(run_id: str) -> None:
+        if settings.on_demand:
+            return await app.state.worker.turn(run_id, ASSISTANT_TURN)  # type: ignore[no-any-return]
+        for _ in range(ASSISTANT_TURN * 2):
+            status = await app.state.pool.fetchval("SELECT status FROM runs WHERE id = $1", run_id)
+            if status not in ("waiting", "running"):
+                return
+            await asyncio.sleep(0.5)
+
+    class ForAssistants:
+        async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+            await app.state.remote(scope, receive, send)
+
+    app.router.routes.append(Route("/mcp", ForAssistants(), methods=["GET", "POST", "DELETE"]))
+
+    @app.post("/api/tokens")
+    async def new_token(request: Request, user: Member) -> dict[str, str]:
+        new_tokens.check(user["id"])
+        name = (await fields(request, Host)).host.strip()
+        host, port = site_of(name if "://" in name else f"https://{name}")
+        try:
+            await resolve(host, port, settings.allow_private)
+        except NotAllowed as error:
+            raise Problem(str(error)) from error
+        token = remote.new_token()
+        if not await request.app.state.pool.fetchval(
+            """INSERT INTO tokens (id, user_id, hash, host) SELECT $1, $2::bigint, $3, $4
+               WHERE (SELECT count(*) FROM tokens WHERE user_id = $2::bigint) < $5 RETURNING 1""",
+            secrets.token_urlsafe(9), user["id"], remote.digest(token), host, remote.MOST_TOKENS,
+        ):  # fmt: skip
+            raise Problem(f"You can have {remote.MOST_TOKENS} tokens. Delete one first.")
+        return {
+            "token": token,
+            "command": "claude mcp add --transport http bharatready "
+            f'{settings.base_url}/mcp --header "Authorization: Bearer {token}"',
+        }
+
+    @app.post("/api/tokens/{token_id}/delete")
+    async def delete_token(request: Request, token_id: str, user: Member) -> dict[str, str]:
+        await request.app.state.pool.execute(
+            "DELETE FROM tokens WHERE id = $1 AND user_id = $2", token_id, user["id"]
+        )
+        return {}
 
     @app.post("/api/runs/{run_id}/work")
     async def work(

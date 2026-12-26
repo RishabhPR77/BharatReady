@@ -103,6 +103,29 @@ def grid(report: Report) -> list[tuple[str, list[Cell | None]]]:
     return rows
 
 
+@dataclass(frozen=True)
+class Fix:
+    """One kind of problem in one language of one website."""
+
+    run: str
+    site: str
+    kind: str
+    lang: str
+    severity: str
+    count: int
+    text: str
+
+
+def fix_first(checks: Sequence[tuple[str, str, Report]], most: int = 4) -> list[Fix]:
+    """What to look at first: serious problems, then what appears most often. Unclear cases last."""
+    found: dict[tuple[str, str, str, str, str], list[str]] = {}
+    for run, site, report in checks:
+        for i in report.translation_issues():
+            found.setdefault((run, site, i.kind, i.lang, i.severity), []).append(i.text)
+    fixes = [Fix(*key, len(texts), texts[0]) for key, texts in found.items()]
+    return sorted(fixes, key=lambda f: (_WORST.index(f.severity), -f.count))[:most]
+
+
 def state(report: Report, lang: str) -> str:
     found = Counter(i.severity for i in report.translation_issues() if i.lang == lang)
     if any(e.lang in (lang, report.source_lang) for e in report.errors):

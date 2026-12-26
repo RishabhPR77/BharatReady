@@ -167,7 +167,8 @@ def build(
                 Options(
                     url=url, languages=list(dict.fromkeys(languages)), max_pages=max_pages,
                     cookie=cookie, keep=keep, glossary=glossary, source_tree=source_tree,
-                    fix=True, out=here, save=tell, may_open=lambda u: allowed(u, sites),
+                    fix=True, out=here, save=tell,
+                    install=True, may_open=lambda u: allowed(u, sites),
                 )
             )  # fmt: skip
         except ValueError as error:
@@ -180,9 +181,9 @@ def build(
         while len(known) > KEPT:
             known.popitem(last=False)
         return CheckResult(
-            summary=_summary(report),
+            summary=summarize(report),
             scores=report.scores(),
-            issues=[_found(i) for i in issues[:SHOWN]],
+            issues=[brief(i) for i in issues[:SHOWN]],
             more_issues=max(0, len(issues) - SHOWN),
             not_loaded=[f"{e.page}: {e.error}" for e in report.errors],
             full_report=str(path),
@@ -197,7 +198,7 @@ def build(
         if issue_id not in known:
             raise ToolError("There is no issue with this id. Run check_page first.")
         issue, here = known[issue_id]
-        answer: list[str | Image] = [_explain(issue)]
+        answer: list[str | Image] = [explain(issue)]
         if issue.screenshot:
             answer.append(Image(path=here / issue.screenshot))
         return answer
@@ -240,18 +241,19 @@ def look_up(glossary: Glossary, text: str, lang: str, model: Embedder | None) ->
     ]  # fmt: skip
 
 
-def _summary(report: Report) -> str:
+def summarize(report: Report) -> str:
     if not report.pages_checked:
         return "Nothing could be checked, so this is not a clean result. See not_loaded."
     issues = report.translation_issues()
     sure = sum(i.severity != "needs_review" for i in issues)
-    text = f"{sure} confirmed problems and {len(issues) - sure} to review"
+    text = f"{sure} confirmed problem{'' if sure == 1 else 's'} and {len(issues) - sure} to review"
     if shared := len(report.issues) - len(issues):
-        text += f". {shared} more are also in the English page, so the translation is not to blame"
+        verb = "is" if shared == 1 else "are"
+        text += f". {shared} more {verb} also in the English page, so not the translation's fault"
     return f"{text}. {report.pages_checked} page views in {report.seconds} seconds."
 
 
-def _found(issue: Issue) -> Found:
+def brief(issue: Issue) -> Found:
     return Found(
         id=issue.fingerprint, problem=KIND_NAMES[issue.kind],
         severity=SEVERITY_NAMES[issue.severity], language=issue.lang, text=issue.text[:200],
@@ -260,7 +262,7 @@ def _found(issue: Issue) -> Found:
     )  # fmt: skip
 
 
-def _explain(issue: Issue) -> str:
+def explain(issue: Issue) -> str:
     def data(text: str) -> str:
         """Page text on one line, so it cannot pass for a part of this answer."""
         return "“" + re.sub(r"\s+", " ", text)[:500] + "”"

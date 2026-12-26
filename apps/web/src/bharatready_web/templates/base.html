@@ -18,12 +18,15 @@
 <header>
   <a class="brand" translate="no" href="/{{ ui }}/"><img src="/static/icon.svg" alt="" width="40" height="40">{{ signs.get(ui, "BharatReady") }}</a>
   <nav>
-    <a href="/{{ ui }}/demo"{% if path == "demo" %} aria-current="page"{% endif %}>{{ icons_.icon("report") }}<span>{{ t("nav_demo") }}</span></a>
     {% if user %}
+    <a href="/{{ ui }}/dashboard"{% if path == "dashboard" %} aria-current="page"{% endif %}>{{ icons_.icon("report") }}<span>{{ t("nav_home") }}</span></a>
     <a href="/{{ ui }}/runs"{% if path == "runs" %} aria-current="page"{% endif %}>{{ icons_.icon("list") }}<span>{{ t("nav_runs") }}</span></a>
     <a href="/{{ ui }}/sites"{% if path == "sites" %} aria-current="page"{% endif %}>{{ icons_.icon("site") }}<span>{{ t("nav_sites") }}</span></a>
     <a href="/{{ ui }}/account"{% if path == "account" %} aria-current="page"{% endif %}>{{ icons_.icon("user") }}<span>{{ t("nav_account") }}</span></a>
-    {% elif can_sign_in %}
+    {% else %}
+    <a href="/{{ ui }}/demo"{% if path == "demo" %} aria-current="page"{% endif %}>{{ icons_.icon("report") }}<span>{{ t("nav_demo") }}</span></a>
+    {% endif %}
+    {% if not user and can_sign_in %}
     <a href="/{{ ui }}/sign-in"{% if path == "sign-in" %} aria-current="page"{% endif %}>{{ icons_.icon("out") }}<span>{{ t("enter") }}</span></a>
     {% if with_email %}<a class="join" href="/{{ ui }}/register"{% if path == "register" %} aria-current="page"{% endif %}>{{ icons_.icon("plus") }}<span>{{ t("register") }}</span></a>{% endif %}
     {% endif %}

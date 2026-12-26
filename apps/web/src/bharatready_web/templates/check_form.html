@@ -1,0 +1,45 @@
+{# Starts a check. app.js fills in the models and sends it. #}
+<form id="new-run" class="ticket-form" data-ui="{{ ui }}">
+  <div class="counter">
+  <div class="part one">
+    <label for="url">{{ t("address") }}</label>
+    <div class="field">{{ icons_.icon("site") }}<input id="url" name="url" type="url" required maxlength="500" autocomplete="url" aria-describedby="url-help"></div>
+    <p id="url-help" class="soft" translate="no">{{ t("address_help") }}</p>
+  </div>
+  <fieldset class="part two">
+    <legend>{{ t("languages") }}</legend>
+    <div class="choices">
+    {% for code in languages %}<label translate="no"><input type="checkbox" name="languages" value="{{ code }}" {{ "checked" if code == "hi" }}> <span lang="{{ code }}">{{ native[code] }}</span></label>{% endfor %}
+    </div>
+  </fieldset>
+  <fieldset class="part three" id="ai">
+    <legend>{{ t("ai_title") }}</legend>
+    <p class="soft">{{ t("ai_text") }}</p>
+    <p class="ask" id="provider-name">{{ t("ai_provider") }}</p>
+    <div class="choices" role="radiogroup" aria-labelledby="provider-name">
+      <label><input type="radio" name="provider" value="" checked> <span>{{ t("ai_none") }}</span></label>
+      {% for p in providers.values() %}<label translate="no"><input type="radio" name="provider" value="{{ p.id }}" data-page="{{ p.key_page }}"> <span>{{ p.name }}</span></label>{% endfor %}
+    </div>
+    <div id="ai-key" hidden>
+      <label for="key">{{ t("ai_key") }}</label>
+      <div class="field">{{ icons_.icon("key") }}<input id="key" name="key" type="password" maxlength="500" autocomplete="off" spellcheck="false"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+      <p class="soft">{{ t("data_key") }} {{ t("ai_limit", count=limits.ai_requests) }}
+        <a id="key-page" href="https://example.in/" target="_blank" rel="noopener noreferrer">{{ t("ai_get_key") }}</a></p>
+      <button type="button" class="quiet" id="load-models">{{ t("ai_load") }}</button>
+    </div>
+    <div id="ai-model" hidden data-recommended="{{ t('ai_recommended') }}">
+      <p class="ask" id="model-name">{{ t("ai_model") }}</p>
+      <input id="find-model" type="search" placeholder="{{ t('ai_find') }}" aria-label="{{ t('ai_find') }}" hidden>
+      <div class="choices models" id="models" role="radiogroup" aria-labelledby="model-name"></div>
+    </div>
+  </fieldset>
+  </div>
+  <div class="stub">
+    <h3>{{ t("ticket_title") }}</h3>
+    <p class="journey"><span lang="en" translate="no">English</span><span id="chosen" class="chosen" data-none="{{ t('ticket_none') }}" translate="no"></span></p>
+    <label class="check"><input type="checkbox" name="explore"> <span>{{ t("explore") }}</span></label>
+    <p class="small">{{ t("limit_note", pages=limits.pages, langs=limits.languages, more=limits.owner_pages, more_langs=limits.owner_languages) }}</p>
+    <p class="small">{{ t("permission") }}</p>
+    <button class="go">{{ t("start") }}</button>
+  </div>
+</form>

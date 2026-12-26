@@ -31,6 +31,8 @@ from bharatready_web.worker import AiChoice, Worker
 from cryptography.hazmat.primitives.asymmetric import rsa
 from demo_shop.server import serve
 from jinja2 import Environment, PackageLoader, StrictUndefined
+from mcp import Client
+from mcp.client.streamable_http import streamable_http_client
 
 SERVER = os.environ.get("TEST_DATABASE_URL", "")
 needs_database = pytest.mark.skipif(not SERVER, reason="TEST_DATABASE_URL is not set")
@@ -475,7 +477,7 @@ async def test_sign_in(site: Site) -> None:
 
 
 PASSWORD = "नमस्ते Tall mango 7!"
-PLACES = ("", "demo", "runs", "sites", "privacy")
+PLACES = ("dashboard", "demo", "runs", "sites", "privacy")
 
 
 async def register(client: httpx2.AsyncClient, email: str, password: str = PASSWORD) -> Any:
@@ -745,6 +747,38 @@ async def test_without_email_only_github_is_offered(settings: Settings) -> None:
 
 
 @needs_database
+async def test_the_dashboard(site: Site) -> None:
+    owner = await site.visitor(7)
+    assert (await (await site.visitor()).get("/en/dashboard")).headers["location"] == "/en/"
+    assert (await owner.get("/en/")).headers["location"] == "/en/dashboard"
+    new = (await owner.get("/en/dashboard")).text
+    assert "Your first report in three steps" in new and "Fix these first" not in new
+    assert 'id="new-run"' in new
+
+    _, report = view.demo()
+    await add_run(site.pool, url="https://new.in/{lang}/", host="new.in")
+    first = (await owner.get("/en/dashboard")).text
+    assert "Fix these first" not in first and "Nothing to fix" not in first
+    done = await add_run(
+        site.pool, status="done", report=report.model_dump(mode="json"), scores=report.scores(),
+        settings={"languages": ["hi", "ta"]},
+    )  # fmt: skip
+    await add_run(site.pool, 8, url="https://secret.in/{lang}/", host="secret.in")
+    # A newer check that is not finished does not hide the last result.
+    waiting = await add_run(site.pool)
+    text = (await owner.get("/en/dashboard")).text
+    assert "Your first report" not in text and "secret.in" not in text
+    assert text.count(f"/en/runs/{done}#") == 4 and waiting in text
+    assert 'data-languages="hi ta"' in text
+    # Serious problems come first, and what English also has is not listed.
+    order = [f.severity for f in view.fix_first([("r", "s", report)], 99)]
+    assert order == sorted(order, key=["breaks", "warning", "needs_review"].index)
+    for issue in report.issues:
+        issue.also_in_source = True
+    assert view.fix_first([("r", "s", report)]) == []
+
+
+@needs_database
 async def test_people_see_only_their_own_runs(site: Site) -> None:
     run_id = await add_run(site.pool, 7, status="failed", error="<script>alert(1)</script>")
     await site.pool.execute("INSERT INTO images VALUES ($1, 'a.png', 'x')", run_id)
@@ -810,6 +844,133 @@ async def test_what_may_be_checked(site: Site, shop: ThreadingHTTPServer) -> Non
     for _ in range(Limits().runs_per_day):
         await add_run(site.pool, 7, status="failed")
     assert "checks a day" in await refused(address(shop))
+
+
+def token_of(answer: httpx2.Response) -> str:
+    assert answer.status_code == 200, answer.text
+    token = str(answer.json()["token"])
+    assert f"{BASE}/mcp" in answer.json()["command"] and token in answer.json()["command"]
+    return token
+
+
+async def ask(client: httpx2.AsyncClient, token: str, tool: str, **given: object) -> dict[str, Any]:
+    """What an assistant gets from one tool."""
+    answer = await client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+              "params": {"name": tool, "arguments": given}},
+        headers={"authorization": f"Bearer {token}", "accept": "application/json, text/event-stream"},
+    )  # fmt: skip
+    assert answer.status_code == 200, answer.text
+    return dict(answer.json()["result"])
+
+
+@pytest.mark.parametrize("on_demand", [False, True])
+@needs_database
+async def test_an_assistant_over_the_internet(
+    settings: Settings, shop: ThreadingHTTPServer, on_demand: bool
+) -> None:
+    app = create_app(replace(settings, on_demand=on_demand))
+    async with app.router.lifespan_context(app):
+        site = Site(app)
+        me = await site.visitor(7)
+        name = f"127.0.0.1:{shop.server_port}"
+        token = token_of(await me.post("/api/tokens", json={"host": f"http://{name}/"}))
+        assert token not in str(await site.pool.fetch("SELECT * FROM tokens"))
+        assert "Not used yet" in (await me.get("/en/account")).text
+
+        # The library that assistants use themselves. It has no cookie.
+        outside = httpx2.AsyncClient(
+            transport=httpx2.ASGITransport(app=app), timeout=90,
+            headers={"authorization": f"Bearer {token}"},
+        )  # fmt: skip
+        bugs = '[{"target":"cart.title","css":"line-height:0.9;overflow:hidden"}]'
+        async with Client(streamable_http_client(f"{BASE}/mcp", http_client=outside)) as assistant:
+            tools = {t.name for t in (await assistant.list_tools()).tools}
+            assert tools == {"check_page", "get_check", "explain_issue"}
+            result = await assistant.call_tool(
+                "check_page", {"url": f"http://{name}/{{lang}}/cart?bugs={bugs}"}
+            )
+            found: Any = result.structured_content
+            assert not result.is_error and found["status"] == "done", result
+            assert found["scores"]["hi"] < 100 and found["issues"][0]["tested_css_fix"]
+            given = {"check_id": found["check_id"], "issue_id": found["issues"][0]["id"]}
+            told = (await assistant.call_tool("explain_issue", given)).content
+            assert "repairs it" in told[0].text and told[1].type == "image"
+        assert "Last used" in (await me.get("/en/account")).text
+        assert found["check_id"] in (await me.get("/en/runs")).text
+
+
+@needs_database
+async def test_what_a_token_cannot_do(site: Site, shop: ThreadingHTTPServer) -> None:
+    me, other = await site.visitor(7), await site.visitor(8)
+    out = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=site.app), base_url=BASE)
+    name = f"127.0.0.1:{shop.server_port}"
+    token = token_of(await me.post("/api/tokens", json={"host": f"http://{name}"}))
+    theirs = token_of(await other.post("/api/tokens", json={"host": f"http://{name}"}))
+
+    async def refused(tool: str, given: dict[str, object], by: str = token) -> str:
+        result = await ask(out, by, tool, **given)
+        assert result["isError"], result
+        return str(result["content"][0]["text"])
+
+    # Another website, also when the address only looks like the right one.
+    for url in ("https://evil.in/?secret=1", "http://127.0.0.1.evil.in/", "http://a.in#127.0.0.1"):
+        assert "only for 127.0.0.1" in await refused("check_page", {"url": url})
+    assert "full address" in await refused("check_page", {"url": "http://127.0.0.1@evil.in/"})
+    assert "from the list" in await refused(
+        "check_page", {"url": address(shop), "languages": ["xx"]}
+    )
+    # Checks of other people, and of the same person's other websites.
+    mine = await add_run(site.pool, 7, host="127.0.0.1", status="failed", error="It took too long.")
+    secret = await add_run(site.pool, 7, host="secret.in", status="done")
+    assert "took too long" in await refused("get_check", {"check_id": mine})
+    assert "no check" in await refused("get_check", {"check_id": mine}, theirs)
+    assert "no check" in await refused("get_check", {"check_id": secret})
+    assert "no check" in await refused("explain_issue", {"check_id": secret, "issue_id": "x"})
+    # The same daily limit as on the website.
+    for _ in range(Limits().runs_per_day):
+        await add_run(site.pool, 7, status="failed")
+    assert "checks a day" in await refused("check_page", {"url": address(shop)})
+
+    # No token, a wrong one, a sign-in instead of a token, and a page of another website.
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    for client, headers, status in (
+        (out, {}, 401),
+        (out, {"authorization": "Bearer br_" + "x" * 43}, 401),
+        (me, {}, 401),
+        (out, {"authorization": f"Bearer {token}", "origin": "https://evil.in"}, 403),
+    ):
+        assert (await client.post("/mcp", json=body, headers=headers)).status_code == status
+
+    # Only its owner can delete it, and then it is over at once.
+    row = await site.pool.fetchval("SELECT id FROM tokens WHERE user_id = 7")
+    head = {"authorization": f"Bearer {token}"}
+    await other.post(f"/api/tokens/{row}/delete")
+    assert (await out.post("/mcp", json=body, headers=head)).status_code != 401
+    await me.post(f"/api/tokens/{row}/delete")
+    assert (await out.post("/mcp", json=body, headers=head)).status_code == 401
+
+
+@needs_database
+async def test_making_tokens(site: Site) -> None:
+    assert (
+        await (await site.visitor()).post("/api/tokens", json={"host": "a.in"})
+    ).status_code == 401
+    me = await site.visitor(7)
+    for host in ("127.0.0.1", "169.254.169.254", "", "a b", "file:///etc"):
+        assert (await me.post("/api/tokens", json={"host": host})).status_code == 400, host
+    await site.pool.executemany(
+        "INSERT INTO tokens (id, user_id, hash, host) VALUES ($1, 7, $1, 'a.in')",
+        [(str(n),) for n in range(10)],
+    )
+    allowed = next(iter(site.app.state.worker.settings.allow_private))
+    answer = await me.post("/api/tokens", json={"host": f"http://{allowed}"})
+    assert answer.status_code == 400 and "10 tokens" in answer.json()["error"]
+    # Forgotten tokens end by themselves.
+    await site.pool.execute("UPDATE tokens SET created_at = now() - interval '91 days'")
+    await db.clean_up(site.pool, 30)
+    assert not await site.pool.fetchval("SELECT count(*) FROM tokens")
 
 
 @needs_database
@@ -1133,7 +1294,7 @@ async def test_backup_and_restore(settings: Settings, shop: ThreadingHTTPServer)
     with pytest.raises(ValueError, match="already has"):
         await db.restore(pool, saved)
     # The disaster: everything is gone, tables included.
-    await pool.execute("DROP TABLE users, sites, runs, images")
+    await pool.execute("DROP TABLE tokens, users, sites, runs, images")
     await pool.close()
     pool = await db.connect(settings.database_url)
     assert await db.restore(pool, saved) == {"users": 1, "sites": 0, "runs": 1, "images": 1}
@@ -1274,9 +1435,33 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.get_by_role("button", name="Save the new password").click()
         await page.wait_for_url("**/en/account")
 
+        # The dashboard says what to repair first, and can check the same website again.
+        await page.goto(f"{running}/en/")
+        await page.wait_for_url("**/en/dashboard")
+        await page.locator(".fixes a").first.click()
+        await page.locator(".kind:target article").first.wait_for()
+        await page.go_back()
+        await page.get_by_role("button", name="Check again").click()
+        assert await page.locator("#url").input_value() == address(shop) + "cart"
+        await page.get_by_label("Website address").first.fill("https://b.in/{lang}/")
+        await page.get_by_role("button", name="Next").click()
+        assert await page.locator("#url").input_value() == "https://b.in/{lang}/"
+
         # The demo shows the real pages. It moves by itself, and every station can be opened.
+        signed_in = await context.cookies()
+        await context.clear_cookies()
         await page.goto(f"{running}/ta/")
         await page.locator('.pitch a[href="#how"]').click()
+        assert await page.locator("#claude .copy").count() == 1
+        # The page's own rules must allow the video, and the server must be able to send a part of it.
+        part = await context.request.get(
+            f"{running}/static/claude.mp4", headers={"range": "bytes=0-99"}
+        )
+        assert part.status == 206 and part.headers["content-type"] == "video/mp4"
+        assert (
+            "media-src 'self'"
+            in (await context.request.get(f"{running}/en/")).headers["content-security-policy"]
+        )
         await page.locator("#tour.moving").wait_for()
         stations = page.locator(".stations button")
         await stations.nth(4).click()
@@ -1295,6 +1480,7 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         assert await close.evaluate("e => e.getBoundingClientRect().top") >= 0
         await close.click()
         await page.wait_for_url("**/hi/")
+        await context.add_cookies(signed_in)  # type: ignore[arg-type]
         await page.goto(f"{running}/hi/demo")
         slider = page.locator(".compare input").first
         old = page.locator(".compare .old").first

@@ -131,7 +131,7 @@ class GitHub:
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", self.repo):
             raise ValueError(f"Expected owner/name, got {self.repo!r}")
 
-    def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    def call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         request = urllib.request.Request(
             f"{self.api}/repos/{self.repo}{path}",
             method=method,
@@ -153,14 +153,14 @@ class GitHub:
         so a stranger cannot point the comment at another pull request.
         """
         head = quote(f"{head_owner}:{head_branch}", safe="")
-        for pull in self._call("GET", f"/pulls?state=open&per_page=100&head={head}"):
+        for pull in self.call("GET", f"/pulls?state=open&per_page=100&head={head}"):
             if pull["head"]["sha"] == head_sha:
                 return int(pull["number"])
         return None
 
     def _own_comment(self, pull: int, mark: str) -> int | None:
         for page in range(1, 31):
-            found = self._call("GET", f"/issues/{pull}/comments?per_page=100&page={page}")
+            found = self.call("GET", f"/issues/{pull}/comments?per_page=100&page={page}")
             for comment in found:
                 ours = (comment.get("user") or {}).get("type") == "Bot"
                 if ours and comment["body"].startswith(mark):
@@ -174,11 +174,11 @@ class GitHub:
         mark = marker(name)
         body = f"{mark}\n{body}"
         if (existing := self._own_comment(pull, mark)) is not None:
-            self._call("PATCH", f"/issues/comments/{existing}", {"body": body})
+            self.call("PATCH", f"/issues/comments/{existing}", {"body": body})
             return "updated"
         if not important:
             return "skipped"
-        self._call("POST", f"/issues/{pull}/comments", {"body": body})
+        self.call("POST", f"/issues/{pull}/comments", {"body": body})
         return "created"
 
 

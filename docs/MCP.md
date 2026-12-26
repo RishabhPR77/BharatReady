@@ -2,21 +2,69 @@
 
 BharatReady has an MCP server. With it, an assistant such as Claude Code, or an editor such as VS Code or Cursor, can check your page after changing it, read what is wrong and prove that its repair worked.
 
+There are two ways to connect. Both give the assistant `check_page` and `explain_issue`.
+
+| | Over the internet | On your own computer |
+|---|---|---|
+| Install | Nothing | [uv](https://docs.astral.sh/uv/getting-started/installation/) |
+| Checks | One website that is online | `localhost` and hosts you allow |
+| Limits | The website's daily limits | None |
+| Also has | `get_check`, for checks that take long | `glossary_lookup`, and the file and line of a problem |
+
+## Over the internet
+
+1. Sign in at [bharatready.vercel.app](https://bharatready.vercel.app/en/sign-in) and open **My account**.
+2. Under **Connect an AI assistant**, write the name of your website and choose **Make a token**.
+3. Paste the line you get into your terminal. For Claude Code it looks like this:
+
+```
+claude mcp add --transport http bharatready https://bharatready.vercel.app/mcp --header "Authorization: Bearer br_..."
+```
+
+Other editors need the same address and header:
+
+```json
+{
+  "mcpServers": {
+    "bharatready": {
+      "type": "http",
+      "url": "https://bharatready.vercel.app/mcp",
+      "headers": { "Authorization": "Bearer br_..." }
+    }
+  }
+}
+```
+
+Then ask, for example: *"Check https://example.in/{lang}/ in Hindi and Tamil. What should I repair first?"*
+
+The assistant needs to be able to send a header. The apps at claude.ai connect with OAuth instead, which is not supported yet.
+
+- **A token is like a password.** Do not commit it. The website shows it once and keeps only a fingerprint of it.
+- **It works for one website.** A page could try to trick the assistant into opening another address, for example to carry a secret away. The server refuses that, and also stops if the page itself leads elsewhere.
+- **It cannot do more than check.** It cannot open reports of your other websites or change your account.
+- **It ends** when you delete it, when you choose a new password, or after 90 days without use.
+
+## On your own computer
+
+One line. The first check also downloads the browser, which takes about a minute:
+
+```
+claude mcp add bharatready -- uvx --from "bharatready[mcp] @ git+https://github.com/RishabhPR77/BharatReady@main#subdirectory=packages/core" bharatready mcp
+```
+
 | Tool | What it does |
 |---|---|
 | `check_page` | Opens a page at phone size in up to 4 languages and up to 10 pages. Returns the problems, a score for each language and CSS repairs that worked in the browser |
 | `explain_issue` | Explains one problem: what it means, how to repair it, where it is in your code, with a picture |
 | `glossary_lookup` | Finds the words your company has approved for an English text |
 
-## Set it up
-
-In this repository:
+If you have downloaded this repository, you can use your own copy instead:
 
 ```
 claude mcp add bharatready -- uv run --directory "/path/to/BharatReady" bharatready mcp
 ```
 
-On Windows without Playwright's own browser, use the installed Edge:
+To use the Edge that Windows already has, instead of a download:
 
 ```
 claude mcp add bharatready --env BHARATREADY_CHANNEL=msedge -- uv run --directory "C:\path\to\BharatReady" bharatready mcp
@@ -39,7 +87,7 @@ VS Code calls the outer part `servers` instead of `mcpServers`.
 
 Then start your site and ask, for example: *"Check http://localhost:3000/{lang}/cart in Hindi and Tamil, and repair what is cut off."*
 
-## Options
+### Options
 
 Add these after `bharatready mcp`:
 
@@ -51,7 +99,7 @@ Add these after `bharatready mcp`:
 | `--meaning` | Find glossary terms by meaning, not only by letters. Downloads a 0.5 GB model once |
 | `--keep "Dukaan,UPI"` | Words that should stay in English |
 
-## Safety
+### Safety
 
 An assistant reads the text of the pages it checks, and that text could try to give it orders.
 

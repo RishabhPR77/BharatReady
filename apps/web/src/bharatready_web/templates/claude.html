@@ -1,0 +1,31 @@
+{% set from = '"bharatready[mcp] @ git+https://github.com/RishabhPR77/BharatReady@main#subdirectory=packages/core"' %}
+<div class="band yellow" id="claude"><div class="inside">
+  <h2>{{ t("claude_title") }}</h2>
+  <p class="lead">{{ t("claude_text") }}</p>
+  <div class="assist">
+    <div class="talk">
+      <div class="says you"><b>{{ t("claude_you") }}</b><p>{{ t("claude_ask") }}</p></div>
+      <div class="says"><b lang="en" translate="no">Claude</b><p>{{ t("claude_found") }}</p>
+        <pre translate="no">.pay:lang(ta) { white-space: normal; line-height: 1.6 }</pre></div>
+      <div class="says"><b lang="en" translate="no">Claude</b><p>{{ t("claude_done") }}</p></div>
+    </div>
+    <div class="phone">
+      {% for state, score in (("before", 87), ("after", 100)) %}
+      <div class="{{ state }}"><b>{{ t(state) }}</b><span class="pay" lang="ta" translate="no">பணம் செலுத்தத் தொடரவும்</span><strong translate="no">{{ score }}<small>/100</small></strong></div>
+      {% endfor %}
+      <p>{{ t("claude_real") }}</p>
+    </div>
+  </div>
+  <figure>
+    <figcaption>{{ t("claude_video") }}</figcaption>
+    <video controls muted playsinline preload="none" width="1920" height="1080" poster="/static/claude.jpg" src="/static/claude.mp4" aria-label="{{ t('claude_video') }}"></video>
+  </figure>
+  <h3>{{ t("claude_connect") }}</h3>
+  <div class="connect">
+    <div class="way"><h4>{{ t("claude_net") }}</h4><p>{{ t("claude_net_text") }}</p>
+      <a class="button dark" href="/{{ ui }}/{{ 'account' if user else 'sign-in' }}">{{ t("claude_net_go") }}</a></div>
+    <div class="way"><h4>{{ t("claude_local") }}</h4><p>{{ t("claude_local_text") }}</p>
+      <div class="fix"><pre translate="no">{{ "claude mcp add bharatready -- uvx --from " ~ from ~ " bharatready mcp" }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div></div>
+  </div>
+  <p><a class="button" href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/MCP.md">{{ t("claude_guide") }}</a></p>
+</div></div>

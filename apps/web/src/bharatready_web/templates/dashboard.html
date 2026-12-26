@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons_ %}
+{% block title %}{{ t("nav_home") }}{% endblock %}
+{% block sign %}>{{ t("nav_home") }}{% endblock %}
+{% block beside %}<p class="lead">{{ t("dash_lead") }}</p>{% endblock %}
+{% block main %}
+{% if sites %}
+<div class="dash">
+<section class="board start">
+  <h2>{{ t("new_title") }}</h2>
+  <form id="quick">
+    <label for="quick-url">{{ t("address") }}</label>
+    <div class="field">{{ icons_.icon("site") }}<input id="quick-url" type="url" required maxlength="500" autocomplete="url" aria-describedby="quick-help" translate="no"><button class="go">{{ t("next") }}</button></div>
+    <p class="soft" id="quick-help" translate="no">{{ t("address_help") }}</p>
+  </form>
+</section>
+<section class="key">
+  <h2>{{ icons_.icon("key") }} <span>{{ t("dash_ai") }}</span></h2>
+  <p>{{ t("dash_ai_text") }}</p>
+  <p><a class="button" href="#ai">{{ t("dash_ai_button") }}</a></p>
+</section>
+</div>
+
+{% if finished %}<h2>{{ t("dash_fix") }}</h2>{% endif %}
+{% if fixes %}<ul class="fixes">
+{% for f in fixes %}<li class="{{ f.severity }}"><a href="/{{ ui }}/runs/{{ f.run }}#{{ f.lang }}-{{ f.kind }}">
+  <b class="number" translate="no">{{ f.count }}</b>
+  <span class="what"><strong>{{ t("kind_" ~ f.kind) }}</strong> <span class="tag" lang="{{ f.lang }}" translate="no">{{ native[f.lang] }}</span> <span class="tag">{{ t("severity_" ~ f.severity) }}</span>
+    <q lang="{{ f.lang }}" translate="no">{{ f.text }}</q><small class="address" translate="no">{{ f.site|replace("https://", "") }}</small></span>
+  <span class="open" aria-hidden="true">→</span></a></li>
+{% endfor %}</ul>
+{% elif finished %}<p class="clean">{{ t("dash_clean") }}</p>{% endif %}
+
+<h2>{{ t("dash_sites") }}</h2>
+<div class="cards">
+{% for name, last in sites %}
+<section>
+  <h3 translate="no">{{ name|replace("https://", "") }}</h3>
+  {% if last["status"] == "done" %}<ul class="marks" translate="no">{% for code, score in last["scores"].items() %}<li><span lang="{{ code }}">{{ native[code] }}</span> <b>{{ score }}</b></li>{% endfor %}</ul>
+  {% else %}<p><span class="tag is-{{ last["status"] }}">{{ t("status_" ~ last["status"]) }}</span></p>{% endif %}
+  <p class="actions"><a class="button" href="/{{ ui }}/runs/{{ last["id"] }}">{{ t("open_report") }}</a>
+  {% if not last["label"] %}<button type="button" class="quiet again" data-url="{{ last["url"] }}" data-languages="{{ last["settings"].get("languages", [])|join(" ") }}">{{ t("dash_again") }}</button>{% endif %}</p>
+</section>
+{% endfor %}
+</div>
+
+<h2>{{ t("dash_recent") }}</h2>
+<ul class="recent">
+{% for r in recent %}<li><a href="/{{ ui }}/runs/{{ r["id"] }}"><span class="tag is-{{ r["status"] }}">{{ t("status_" ~ r["status"]) }}</span>
+  <span class="address" translate="no">{{ (r["label"] or r["url"])|replace("https://", "") }}</span><time class="soft" datetime="{{ r["created_at"].isoformat() }}" translate="no">{{ r["created_at"]|india }}</time></a></li>
+{% endfor %}</ul>
+<p><a class="button quiet" href="/{{ ui }}/runs">{{ t("dash_all") }}</a> <a class="button quiet" href="/{{ ui }}/demo">{{ t("see_example") }}</a></p>
+{% else %}
+<h2>{{ t("dash_first") }}</h2>
+<ol class="steps">
+  <li><p>{{ t("reason_1") }}</p></li>
+  <li><p>{{ t("reason_2") }}</p></li>
+  <li><p>{{ t("dash_step_3") }}</p></li>
+</ol>
+<p><a class="button quiet" href="/{{ ui }}/demo">{{ t("see_example") }}</a></p>
+{% endif %}
+
+<h2 id="check">{{ t("new_title") }}</h2>
+{% include "check_form.html" %}
+{% endblock %}

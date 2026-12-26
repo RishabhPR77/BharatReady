@@ -87,6 +87,8 @@ class Options:
     # Settings for the browser itself, used by the hosted version.
     proxy: str | None = None
     browser_args: Sequence[str] = ()
+    # Download the browser if it is missing.
+    install: bool = False
     # Where to go on from, and what to call whenever a page is finished.
     resume: Progress | None = None
     save: Callable[[Progress], Awaitable[None]] | None = None
@@ -497,7 +499,9 @@ class _Run:
     async def report(self) -> Report:
         options, source = self.options, self.source
         started, clock = datetime.now(UTC), time.monotonic()
-        async with launch(proxy=options.proxy, args=options.browser_args) as browser:
+        async with launch(
+            proxy=options.proxy, args=options.browser_args, install=options.install
+        ) as browser:
             if not self.views:
                 await self.find_views(browser)
             views = self.views

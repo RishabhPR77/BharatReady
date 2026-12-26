@@ -32,7 +32,7 @@ It also opens the English page as a control. Problems that English has too are l
     languages: hi,ta
 ```
 
-It fails only on problems the pull request adds, and keeps one comment up to date. [Full setup](docs/ACTION.md).
+It fails only on problems the pull request adds, and keeps one comment up to date. It can also open a pull request with the CSS repairs that worked in the browser, for you to review. [Full setup](docs/ACTION.md).
 
 ## Try it on your computer
 
@@ -40,7 +40,6 @@ You need [uv](https://docs.astral.sh/uv/) and Python 3.11 or newer.
 
 ```
 uv sync
-uv run playwright install chromium
 uv run demo-shop
 ```
 
@@ -49,6 +48,8 @@ In a second terminal:
 ```
 uv run bharatready check "http://127.0.0.1:8800/{lang}/" --langs hi,ta
 ```
+
+The first check also downloads the browser.
 
 The demo shop has no known bugs, so this finds nothing. To plant a few, put this in place of the address:
 
@@ -110,7 +111,11 @@ Each rule applies to one language, such as `.button:lang(ta)`, so your original 
 
 ## Use it from an AI assistant
 
-Claude Code, VS Code, Cursor and other assistants can run the checks through the built-in MCP server, and prove their own repairs. It only opens sites on your computer, unless you allow others. [How to set it up](docs/MCP.md).
+Claude Code, VS Code, Cursor and other assistants can run the checks through the built-in MCP server, and prove their own repairs. For a site that is online, there is nothing to install: make a token on the website and paste one line. For a site you are still building, one line starts the server on your computer. [How to set it up](docs/MCP.md).
+
+[![Video: can Claude repair a cut-off Tamil button?](docs/images/claude-video.jpg)](https://bharatready.vercel.app/en/#claude)
+
+*Click the picture to watch it on the website: Claude finds a cut-off Tamil button in our test shop, repairs it and checks again. The score goes from 87 to 100 (29 seconds, no sound; the waiting is sped up).*
 
 ## Website
 

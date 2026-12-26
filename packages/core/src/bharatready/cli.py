@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import sys
 import urllib.error
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from bharatready.glossary import Glossary
 from bharatready.languages import LANGUAGES
 from bharatready.meaning import Labse, MeaningUnavailable
 from bharatready.models import Report
+from bharatready.repair import Repairs, explain_repairs
 from bharatready.report import KIND_NAMES, SEVERITY_NAMES, VERDICTS, write_report
 from bharatready.runner import Options, run
 from bharatready.shorten import Shortener
@@ -189,6 +191,7 @@ def check(
     known = _read(baseline, load_report, "--baseline")
     options = Options(
         wait_seconds=wait,
+        install=True,
         glossary=_read(glossary, Glossary.load, "--glossary"),
         model=_load_model(meaning, back_translate),
         url=url,
@@ -306,7 +309,7 @@ def login(
 
 
 async def _login(url: str, save: Path) -> None:
-    async with launch(headless=False) as browser:
+    async with launch(headless=False, install=True) as browser:
         context = await browser.new_context(no_viewport=True)
         page = await context.new_page()
         await page.goto(url)
@@ -402,6 +405,37 @@ def comment(
         raise typer.Exit(3) from error
     except (OSError, ValueError) as error:
         typer.echo(f"Could not comment: {error}", err=True)
+        raise typer.Exit(3) from error
+
+
+@app.command("pull-request")
+def pull_request(
+    report: Annotated[Path, typer.Argument(help="A report.json file made with --fix.")],
+    base: Annotated[str, typer.Option(help="Branch the repairs are for, such as main.")],
+    commit: Annotated[str, typer.Option(help="The commit that was checked.")],
+    source_dir: Annotated[Path, typer.Option(help="Your site's code, at that commit.")] = Path("."),
+    root: Annotated[Path, typer.Option(help="The top folder of the repository.")] = Path("."),
+    name: Annotated[str, typer.Option(help="Tells apart several checks.")] = "site",
+    report_url: Annotated[str | None, typer.Option(help="Where the full report is.")] = None,
+) -> None:
+    """Offer tested repairs as a pull request. Reads GITHUB_TOKEN and GITHUB_REPOSITORY."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise typer.BadParameter("Give the full commit id.", param_hint="--commit")
+    try:
+        prefix = source_dir.resolve().relative_to(root.resolve()).as_posix()
+        github = GitHub(
+            repo=os.environ.get("GITHUB_REPOSITORY", ""),
+            token=os.environ.get("GITHUB_TOKEN", ""),
+            api=os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+        )
+        repairs = Repairs(github, base, commit, name)
+        tree = SourceTree(source_dir)
+        typer.echo(repairs.offer(load_report(report), tree, prefix, report_url or ""))
+    except urllib.error.HTTPError as error:
+        typer.echo(explain_repairs(error), err=True)
+        raise typer.Exit(3) from error
+    except (OSError, ValueError) as error:
+        typer.echo(f"Could not offer the repairs: {error}", err=True)
         raise typer.Exit(3) from error
 
 

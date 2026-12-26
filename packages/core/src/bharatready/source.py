@@ -77,17 +77,7 @@ class SourceTree:
 
     def patch(self, rules: list[str]) -> tuple[str, list[str]]:
         """A patch that adds each rule after the site's own, and the rules with no clear place."""
-        changed: dict[str, str] = {}
-        left = []
-        for rule in rules:
-            place = self.rule(rule.partition(":lang(")[0])
-            if not place or Path(place[0]).suffix not in {".css", ".scss", ".less"}:
-                left.append(rule)
-                continue
-            name = place[0]
-            text = changed.get(name, self.files[name])
-            # Adding at the end keeps clear of nested rules and media queries, and wins ties.
-            changed[name] = f"{text.rstrip()}\n\n{rule}\n"
+        changed, left = self.repaired(rules)
         parts = []
         for name, text in changed.items():
             diff = difflib.unified_diff(
@@ -99,3 +89,18 @@ class SourceTree:
                     line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
                 )
         return "".join(parts), left
+
+    def repaired(self, rules: list[str]) -> tuple[dict[str, str], list[str]]:
+        """The new text of each stylesheet that changes, and the rules with no clear place."""
+        changed: dict[str, str] = {}
+        left = []
+        for rule in rules:
+            place = self.rule(rule.partition(":lang(")[0])
+            if not place or Path(place[0]).suffix not in {".css", ".scss", ".less"}:
+                left.append(rule)
+                continue
+            name = place[0]
+            text = changed.get(name, self.files[name])
+            # Adding at the end keeps clear of nested rules and media queries, and wins ties.
+            changed[name] = f"{text.rstrip()}\n\n{rule}\n"
+        return changed, left
