@@ -25,6 +25,8 @@ It also opens the English page as a control. Problems that English has too are l
 
 ## Use it on your pull requests
 
+It is on the [GitHub Marketplace](https://github.com/marketplace/actions/bharatready), free for public repositories.
+
 ```yaml
 - uses: RishabhPR77/BharatReady@v1
   with:

@@ -2,7 +2,7 @@
 
 BharatReady checks your site on every pull request. It fails when the change adds a breaking problem, and explains what it found in one comment that it keeps up to date.
 
-It is free on public repositories, and needs no account or API key.
+It is on the [GitHub Marketplace](https://github.com/marketplace/actions/bharatready). It is free on public repositories, and needs no account or API key.
 
 ## Set it up
 
