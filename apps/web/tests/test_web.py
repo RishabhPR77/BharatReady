@@ -25,7 +25,7 @@ import pytest
 from bharatready import llm as ai
 from bharatready.browser import launch
 from bharatready.models import Issue, Report
-from bharatready_web import db, view
+from bharatready_web import db, found, view
 from bharatready_web import worker as worker_module
 from bharatready_web.app import create_app
 from bharatready_web.config import Limits, Settings
@@ -458,9 +458,9 @@ async def test_search_engines_and_assistants_can_read_it(site: Site) -> None:
         assert (
             f'<link rel="canonical" href="{url}">' in answer.text and "noindex" not in answer.text
         )
-        found = re.search(r'<meta name="description" content="([^"]+)">', answer.text)
-        assert found and "{" not in found[1], url
-        descriptions.add(found[1])
+        about = re.search(r'<meta name="description" content="([^"]+)">', answer.text)
+        assert about and "{" not in about[1], url
+        descriptions.add(about[1])
     # The home page and the privacy page share one text in each language.
     assert len(descriptions) == 3 * len(view.UI)
     for ui in view.UI:
@@ -474,6 +474,11 @@ async def test_search_engines_and_assistants_can_read_it(site: Site) -> None:
         path, _, place = link.partition("#")
         answer = await client.get(path)
         assert answer.status_code == 200 and (not place or f'id="{place}"' in answer.text), link
+    # Google and Bing read these again from time to time.
+    proof = await client.get(f"/{found.GOOGLE}")
+    assert proof.status_code == 200 and proof.text == f"google-site-verification: {found.GOOGLE}"
+    users = ElementTree.fromstring((await client.get("/BingSiteAuth.xml")).content)
+    assert users.findtext("user") == found.BING
     # Pages that are not for everybody stay out of search engines.
     assert 'content="noindex"' in (await client.get("/en/sign-in")).text
     assert (await client.get("/runs/none/images/a.png")).headers["x-robots-tag"] == "noindex"

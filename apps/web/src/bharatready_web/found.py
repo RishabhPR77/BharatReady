@@ -44,10 +44,19 @@ def llms(base_url: str) -> str:
     )
 
 
+# These prove to Google and Bing who owns the website. They are not secret, and have to stay.
+GOOGLE = "googlef126984e8702baf1.html"
+BING = "2097FF6E58F1C9F5392885A77DB4FA7E"
+
 FILES: dict[str, tuple[str, Callable[[str], str]]] = {
     "/robots.txt": ("text/plain", robots),
     "/sitemap.xml": ("application/xml", sitemap),
     "/llms.txt": ("text/plain", llms),
+    f"/{GOOGLE}": ("text/html", lambda _: f"google-site-verification: {GOOGLE}"),
+    "/BingSiteAuth.xml": (
+        "application/xml",
+        lambda _: f'<?xml version="1.0"?>\n<users>\n\t<user>{BING}</user>\n</users>',
+    ),
 }
 
 
