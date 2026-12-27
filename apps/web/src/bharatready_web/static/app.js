@@ -10,7 +10,7 @@ function show(message) {
 }
 
 // Returns the answer, or null after telling the visitor what went wrong.
-async function post(address, body, button) {
+async function post(address, body, button, fail = show) {
   if (button) button.disabled = true;
   try {
     const answer = await fetch(address, {
@@ -20,9 +20,9 @@ async function post(address, body, button) {
     });
     const data = await answer.json();
     if (answer.ok) return data;
-    show(data.error);
+    fail(data.error);
   } catch {
-    show($("message").dataset.lost);
+    fail($("message").dataset.lost);
   } finally {
     if (button) button.disabled = false;
   }
@@ -310,6 +310,40 @@ if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) =>
       await move(one(".repair"), mine, 0.2);
       await wait(1500, mine);
     },
+    async (mine) => {
+      show(5);
+      const [few, plan, copy] = [one(".few"), one(".plan"), one(".copied")];
+      const picks = all(".mini input");
+      const status = one(".picker p");
+      const mark = (n) => {
+        picks.forEach((box, m) => {
+          box.checked = m < n;
+          box.closest(".mini").classList.toggle("picked", m < n);
+        });
+        status.textContent = status.dataset.text.replace("{count}", n);
+      };
+      const turn = (ready) => {
+        few.hidden = ready;
+        plan.hidden = !ready;
+        view.scrollTo({ top: 0, behavior: "instant" });
+      };
+      copy.textContent = copy.dataset.copy;
+      turn(still);
+      mark(still ? 2 : 0);
+      if (still) return;
+      await wait(900, mine);
+      for (const n of [1, 2]) {
+        await click(picks[n - 1].parentElement, mine);
+        mark(n);
+        await wait(400, mine);
+      }
+      await click(one(".picker .button"), mine);
+      turn(true);
+      await wait(1500, mine);
+      await click(copy, mine);
+      copy.textContent = copy.dataset.copied;
+      await wait(1900, mine);
+    },
   ];
   return { start: () => show(0), steps };
 });
@@ -422,6 +456,41 @@ const watcher = new IntersectionObserver((entries) => {
 }, { threshold: 0.15 });
 if ($("finds")) watcher.observe($("finds"));
 
+// Choosing problems in a report, to get one prompt for an AI assistant.
+if ($("choose")) {
+  const cards = [...document.querySelectorAll("#choose [data-task]")];
+  const box = (card) => card.querySelector(".pick input");
+  const all = $("pick-all");
+  const bar = document.querySelector(".picker");
+  const status = bar.querySelector("[role=status]");
+  const chosen = () => cards.filter((card) => box(card).checked);
+  const count = () => {
+    const n = chosen().length;
+    for (const card of cards) card.classList.toggle("picked", box(card).checked);
+    status.textContent = status.dataset.text.replace("{count}", n);
+    all.checked = n === cards.length;
+    all.indeterminate = n > 0 && n < cards.length;
+    $("pick-go").disabled = !n;
+  };
+  for (const hidden of document.querySelectorAll(".pick, .pick-note, .picker")) hidden.hidden = false;
+  for (const card of cards) box(card).addEventListener("change", count);
+  all.addEventListener("change", () => {
+    for (const card of cards) box(card).checked = all.checked;
+    count();
+  });
+  $("pick-go").addEventListener("click", () => {
+    const tasks = chosen().map((card, n) => `Problem ${n + 1}: ${card.dataset.task}`);
+    const css = new Set(chosen().map((card) => card.dataset.css).filter(Boolean));
+    $("plan-prompt").textContent = [$("choose").dataset.opening, ...tasks].join("\n\n");
+    $("plan-css").textContent = [...css].join("\n\n");
+    $("plan-own").hidden = !css.size;
+    $("plan").showModal();
+    $("plan-prompt").scrollTop = 0;
+  });
+  // A browser may keep the ticks when the page is loaded again.
+  count();
+}
+
 for (const button of document.querySelectorAll(".copy")) {
   const text = button.textContent;
   button.addEventListener("click", async () => {
@@ -466,7 +535,17 @@ if (form) {
   for (const button of document.querySelectorAll(".again")) {
     button.addEventListener("click", () => fill(button.dataset.url, button.dataset.languages.split(" ")));
   }
+  // Whether the AI company accepted the key, said right below it.
+  const state = $("key-state");
+  const tell = (text, kind = "") => {
+    state.textContent = text;
+    state.className = `match ${kind}`;
+    key.closest(".field").classList.toggle("same", kind === "yes");
+  };
+  let asked = "";
   const forget = () => {
+    asked = "";
+    tell("");
     models.replaceChildren();
     $("ai-model").hidden = true;
   };
@@ -492,9 +571,19 @@ if (form) {
   };
   const load = async () => {
     const provider = picked("provider").value;
-    const found = await post("/api/models", { provider, key: key.value }, $("load-models"));
-    // The visitor may have chosen another company in the meantime.
-    if (!found || picked("provider").value !== provider) return;
+    const typed = key.value.trim();
+    if (!typed) return key.focus();
+    const now = `${provider} ${typed}`;
+    if (asked === now) return;
+    asked = now;
+    tell(state.dataset.checking, "busy");
+    // The visitor may choose another company or key in the meantime.
+    const found = await post("/api/models", { provider, key: typed }, $("load-models"), (text) => {
+      if (asked === now) tell(text);
+    });
+    if (asked !== now) return;
+    if (!found) return (asked = "");
+    tell(state.dataset.works, "yes");
     const word = $("ai-model").dataset.recommended;
     const good = found.models.filter((name) => found.suggested.includes(name));
     const rest = found.models.filter((name) => !found.suggested.includes(name));
@@ -511,18 +600,22 @@ if (form) {
   });
   $("load-models").addEventListener("click", load);
   key.addEventListener("paste", () => setTimeout(load));
+  key.addEventListener("change", () => key.value.trim() && load());
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const provider = picked("provider").value;
     const model = picked("model")?.value;
-    if (provider && !model) return load();
+    if (provider && !model) {
+      key.closest("fieldset").scrollIntoView({ block: "center" });
+      return load();
+    }
     const started = await post(
       "/api/runs",
       {
         url: form.elements.url.value.trim(),
         languages: [...form.querySelectorAll("[name=languages]:checked")].map((box) => box.value),
         explore: form.elements.explore.checked,
-        ai: provider ? { provider, key: key.value, model } : null,
+        ai: provider ? { provider, key: key.value.trim(), model } : null,
       },
       event.submitter
     );

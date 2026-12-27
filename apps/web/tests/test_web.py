@@ -1671,6 +1671,7 @@ async def running(settings: Settings) -> AsyncIterator[str]:
 async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_ai: None) -> None:
     async with launch() as browser:
         context = await browser.new_context(viewport={"width": 360, "height": 800})
+        await context.grant_permissions(["clipboard-read", "clipboard-write"])
         page = await context.new_page()
         problems: list[str] = []
         page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
@@ -1699,8 +1700,15 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.get_by_role("button", name="Confirm my email").click()
         await page.get_by_label("Website address").fill(address(shop) + "cart")
         await page.get_by_role("radio", name="Gemini").check()
+        await page.get_by_label("Your key").fill("a-wrong-key-123")
+        await page.get_by_role("button", name="Check my key").click()
+        await page.locator("#key-state", has_text="did not accept the key").wait_for()
+        # The browser writes down the refusal. Nothing else may be there.
+        assert len(problems) == 1 and "400" in problems.pop()
+        assert not await page.locator("#models").is_visible()
         await page.get_by_label("Your key").fill(KEY)
-        await page.get_by_role("button", name="Show models").click()
+        await page.get_by_role("button", name="Check my key").click()
+        await page.locator("#key-state.yes", has_text="Your key works.").wait_for()
         models = page.get_by_role("radiogroup", name="Model")
         await models.wait_for()
         assert await models.locator("label").all_inner_texts() == [
@@ -1711,6 +1719,45 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await page.wait_for_url("**/runs/*")
         await page.get_by_role("heading", name="Problems by language").wait_for(timeout=60_000)
         await page.get_by_text("Probably wrong").first.wait_for()
+        # Choosing problems gives one prompt for an assistant, with only those in it.
+        picks, confirm = page.get_by_label("Fix this"), page.get_by_role("button", name="Confirm")
+        most = await picks.count()
+        assert most > 1 and await confirm.is_disabled()
+        await picks.first.check()
+        await page.get_by_text("1 selected").wait_for()
+        await confirm.click()
+        text = await page.locator("#plan-prompt").inner_text()
+        assert text.startswith("Repair the problems") and text.count("\nProblem ") == 1
+        await page.get_by_role("button", name="Copy the prompt").click()
+        await page.locator("#plan").get_by_text("Copied").wait_for()
+        copied = await page.evaluate("navigator.clipboard.readText()")
+        assert copied.replace("\r", "").strip() == text.strip()
+        await page.get_by_role("button", name="Close", exact=True).click()
+        await page.get_by_label("Select all").check()
+        await page.get_by_text(f"{most} selected").wait_for()
+        await confirm.click()
+        text = await page.locator("#plan-prompt").inner_text()
+        assert text.count("\nProblem ") == most
+        await page.keyboard.press("Escape")
+        # Sharing shows the link, ready to copy, and a stranger can open it.
+        assert not await page.locator("#share-link").count()
+        await page.get_by_role("button", name="Share with a link").click()
+        link = await page.locator("#share-link").inner_text()
+        assert link == page.url
+        await page.locator(".sharing .copy").click()
+        await page.locator(".sharing").get_by_text("Copied").wait_for()
+        assert await page.evaluate("navigator.clipboard.readText()") == link
+        stranger = httpx2.AsyncClient()
+        assert (await stranger.get(link)).status_code == 200
+        await page.get_by_role("button", name="Make private").click()
+        await page.get_by_role("button", name="Share with a link").wait_for()
+        assert (await stranger.get(link)).status_code == 302
+        await stranger.aclose()
+        # A finished report is still: nothing on it may look like a check that is running.
+        moving = (
+            "document.getAnimations().filter((a) => a.effect.getTiming().iterations > 99).length"
+        )
+        assert await page.evaluate(moving) == 0
 
         # A new password, with the link from the email.
         await page.get_by_role("link", name="My account").click()
@@ -1758,6 +1805,10 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         assert await page.locator("#tour-url").inner_text() == "https://demo-shop.example/{lang}/"
         await page.locator("#tour .stations li:nth-child(4) [aria-current]").wait_for()
         assert await page.locator(".scene.now .ride").count() == 1
+        # The last stop ends with the real prompt for the two problems that were ticked.
+        await stations.nth(6).click()
+        await page.locator(".scene.now .plan pre").wait_for()
+        assert (await page.locator(".scene.now pre").inner_text()).count("\nProblem ") == 2
         await page.locator("#how .play").click()
         assert await page.locator("#tour.moving").count() == 0
         # The guide opens at the way that was chosen, and shows only that one.

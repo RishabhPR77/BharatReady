@@ -45,6 +45,8 @@ Keep the `push` part. The run on your main branch records the problems you alrea
 
 The comment links to an HTML report with a screenshot of every problem. Viewing it needs a GitHub login.
 
+Under **Repair these with an AI assistant**, the comment also has a ready prompt. Copy it into your assistant and remove the problems you want to leave. In the HTML report you can tick the ones to repair instead.
+
 ## Settings
 
 | Setting | Default | Meaning |

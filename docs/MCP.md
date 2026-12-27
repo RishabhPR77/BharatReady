@@ -2,7 +2,9 @@
 
 BharatReady has an MCP server. With it, an assistant such as Claude Code, or an editor such as VS Code or Cursor, can check your page after changing it, read what is wrong and prove that its repair worked.
 
-There are two ways to connect. Both give the assistant `check_page` and `explain_issue`.
+The assistant is told to list what it found and let you choose what to repair, unless you already said so.
+
+There are two ways to connect. Both give the assistant `check_page` and `explain_issue`. Without connecting anything, you can also tick problems in a report and copy one prompt for the assistant.
 
 | | Over the internet | On your own computer |
 |---|---|---|

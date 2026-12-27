@@ -27,6 +27,8 @@ VERDICTS = {"correct": "probably fine", "wrong": "probably wrong", "unsure": "no
 
 
 def write_report(report: Report, folder: Path) -> Path:
+    from bharatready.prompt import explain, opening  # It needs the names above.
+
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "report.json").write_text(report.model_dump_json(indent=2), "utf-8")
     env = Environment(loader=PackageLoader("bharatready"), autoescape=True)
@@ -40,6 +42,8 @@ def write_report(report: Report, folder: Path) -> Path:
         new=report.new_issues(),
         known=[i for i in report.translation_issues() if not i.is_new],
         image=image,
+        opening=opening(report),
+        task=explain,
         old=[i for i in report.issues if i.also_in_source],
         kinds=KIND_NAMES,
         severities=SEVERITY_NAMES,

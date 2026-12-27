@@ -2,7 +2,7 @@
    Nothing in the window can be clicked, so it is hidden from keyboards and screen readers. #}
 {% import "icons.html" as icons_ %}
 {% set icons = {"breaks": "✕", "warning": "!", "needs_review": "?"} %}
-{% set stations = (("enter", "account_why"), ("how_1", "permission"), ("languages", "how_1_text"), ("how_2", "how_2_text"), ("how_4", "how_4_text"), ("how_3", "how_3_text")) %}
+{% set stations = (("enter", "account_why"), ("how_1", "permission"), ("languages", "how_1_text"), ("how_2", "how_2_text"), ("how_4", "how_4_text"), ("how_3", "how_3_text"), ("how_5", "how_5_text")) %}
 <div class="band evening" id="how"><div class="inside">
 <div class="tour-head"><h2 id="tour-title">{{ t("how_title") }}</h2><button type="button" class="play" data-pause="{{ t('pause') }}" data-play="{{ t('play') }}" aria-label="{{ t('play') }}">▶</button></div>
 <div class="tour" id="tour">
@@ -50,6 +50,24 @@
       </div></div>
       <div class="scene page" data-path="demo">
         {% for i in report.issues if i.kind == "clipped" %}{% set kind = i.kind %}{% include "ticket.html" %}{% endfor %}
+      </div>
+      <div class="scene page" data-path="demo">
+        {% set some = (report.issues|unique(attribute="kind")|list)[:3] %}
+        <div class="few">{% for i in some %}
+          <article class="ticket mini {{ i.severity }}-edge"><header>
+            <span class="mark" translate="no">{{ icons[i.severity] }}</span><h4>{{ t("kind_" ~ i.kind) }}</h4>
+            <label class="pick"><input type="checkbox"> <span>{{ t("pick") }}</span></label></header>
+            <p class="quote" lang="{{ i.lang }}" translate="no">{{ i.text }}</p></article>{% endfor %}
+          <div class="picker"><label><input type="checkbox"> <span>{{ t("pick_all") }}</span></label>
+            <p data-text="{{ t('pick_count') }}">{{ t("pick_count", count=0) }}</p><span class="button go">{{ t("pick_go") }}</span></div>
+        </div>
+        <div class="plan" hidden>
+          <h2>{{ t("pick_title") }}</h2><p>{{ t("pick_how") }}</p>
+          <div class="fix"><pre lang="en" translate="no">{{ opening }}{% for i in some[:2] %}
+
+
+Problem {{ loop.index }}: {{ task(i) }}{% endfor %}</pre><span class="button copied" data-copied="{{ t('copied') }}" data-copy="{{ t('pick_copy') }}">{{ t("pick_copy") }}</span></div>
+        </div>
       </div>
     </div>
     <svg class="hand" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z"/></svg>

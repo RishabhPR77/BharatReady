@@ -16,9 +16,12 @@ from urllib.parse import quote, urlsplit
 
 from bharatready.languages import get_language
 from bharatready.models import Issue, Report
+from bharatready.prompt import prompt, visible
 from bharatready.report import KIND_NAMES, SEVERITY_NAMES, VERDICTS
 
 MAX_LISTED = 10
+# GitHub refuses comments above 65,536 characters.
+MAX_PROMPT = 30_000
 NAME = re.compile(r"[A-Za-z0-9._-]{1,60}")
 
 
@@ -28,18 +31,9 @@ def marker(name: str) -> str:
     return f"<!-- bharatready:{name} -->"
 
 
-def _visible(text: str) -> str:
-    """Drop control characters, such as the ones that reverse text direction.
-
-    The two joiners are invisible too, but Indian scripts need them for spelling.
-    """
-    kept = "".join(c if c.isprintable() or c in "\u200c\u200d" else " " for c in text)
-    return " ".join(kept.split())
-
-
 def code(text: str, limit: int = 100) -> str:
     """Untrusted text as inline code, where GitHub does not act on its contents."""
-    text = _visible(text)
+    text = visible(text)
     text = text[: limit - 1] + "…" if len(text) > limit else text
     fence = "`" * (max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
     return f"{fence} {text or '(empty)'} {fence}"
@@ -47,7 +41,7 @@ def code(text: str, limit: int = 100) -> str:
 
 def plain(text: str, limit: int = 240) -> str:
     """Untrusted text as a sentence: characters with a meaning on GitHub are removed."""
-    text = re.sub(r"[`*_<>\[\]|\\#@~&!]", "", _visible(text))
+    text = re.sub(r"[`*_<>\[\]|\\#@~&!]", "", visible(text))
     text = re.sub(r"(?i)://|www\.", " ", text)
     return text[:limit]
 
@@ -83,6 +77,25 @@ def _entry(issue: Issue) -> str:
     )
 
 
+def _for_assistant(report: Report, issues: list[Issue]) -> list[str]:
+    """GitHub shows a copy button on the block, and acts on nothing inside it."""
+    text = prompt(report, issues)
+    if len(text) > MAX_PROMPT:
+        return []
+    fence = "`" * max(3, max((len(run) for run in re.findall(r"`+", text)), default=0) + 1)
+    return [
+        "<details><summary>Repair these with an AI assistant</summary>",
+        "",
+        "Copy this into your assistant, in this project. Remove the problems you want to leave.",
+        "",
+        f"{fence}text",
+        text,
+        fence,
+        "",
+        "</details>",
+    ]
+
+
 def render(report: Report, report_url: str | None = None) -> str:
     """The summary, used both for the comment and for the job page."""
     new = report.new_issues()
@@ -104,6 +117,7 @@ def render(report: Report, report_url: str | None = None) -> str:
         lines += ["", *map(_entry, new[:MAX_LISTED])]
         if len(new) > MAX_LISTED:
             lines += ["", f"…and {len(new) - MAX_LISTED} more in the full report."]
+        lines += ["", *_for_assistant(report, new[:MAX_LISTED])]
 
     notes = [plain(note) for note in report.notes]
     if not report.has_baseline:

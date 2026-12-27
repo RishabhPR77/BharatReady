@@ -6,7 +6,7 @@
 
 Finds the bugs that appear when a website is shown in Indian languages: cut-off Tamil buttons, Hindi vowel signs shaved off by tight line spacing, English left untranslated, and prices like ₹123,456 instead of ₹1,23,456.
 
-It opens your site in a real browser at phone size, measures every piece of text, and writes a report with screenshots.
+It opens your site in a real browser at phone size, measures every piece of text, and writes a report with screenshots. Tick the problems you want to fix, and the report gives you one ready prompt for your AI assistant.
 
 **Status:** the checker, the GitHub Action, the hosted website and the MCP server work. What is left is in the [plan](docs/PLAN.md).
 

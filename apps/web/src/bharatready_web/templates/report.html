@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "parts.html" as parts %}
 {% set icons = {"breaks": "✕", "warning": "!", "needs_review": "?"} %}
+{% set choosing = true %}
 {% block title %}{{ t("demo_title") if demo else report.url }}{% endblock %}
 {% block sign %}{% if demo %}>{{ t("demo_title") }}{% else %} class="address" translate="no">{{ run["label"] or report.url }}{% endif %}{% endblock %}
 {% block beside %}{% if demo %}<p class="lead">{{ t("demo_note") }}</p>{% elif run["link"] %}<p><a href="{{ run['link'] }}" rel="noopener noreferrer">{{ t("from_action") }}</a></p>{% endif %}{% endblock %}
@@ -22,6 +23,8 @@
 
 {% if grid %}
 <h2>{{ t("issues_title") }}</h2>
+<div id="choose" data-opening="{{ opening }}">
+<p class="lead pick-note" hidden>{{ t("pick_note") }}</p>
 {% for lang, issues in groups if issues %}
 <div class="stop">
   <h3 class="name" lang="{{ lang }}" translate="no">{{ native[lang] }}</h3>
@@ -34,6 +37,21 @@
   {% endfor %}
 </div>
 {% endfor %}
+<div class="picker" hidden>
+  <label><input type="checkbox" id="pick-all"> <span>{{ t("pick_all") }}</span></label>
+  <p role="status" data-text="{{ t('pick_count') }}"></p>
+  <button type="button" class="go" id="pick-go" disabled>{{ t("pick_go") }}</button>
+</div>
+</div>
+<dialog id="plan" class="plan" aria-labelledby="plan-title">
+  <h2 id="plan-title">{{ t("pick_title") }}</h2>
+  <p>{{ t("pick_how") }}</p>
+  <div class="fix"><pre id="plan-prompt" lang="en" translate="no" tabindex="0"></pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("pick_copy") }}</button></div>
+  <div id="plan-own"><p>{{ t("pick_css") }}</p>
+  <div class="fix"><pre id="plan-css" translate="no" tabindex="0"></pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("copy") }}</button></div></div>
+  <p class="soft">{{ t("pick_after") }}</p>
+  <form method="dialog"><button class="quiet">{{ t("close") }}</button></form>
+</dialog>
 {% endif %}
 {% if trends %}<section><h2>{{ t("trend_title") }}</h2>{{ parts.trend_charts(trends, t, native) }}
 <div class="scroll"><table><thead><tr><th>{{ t("col_when") }}</th><th>{{ t("col_scores") }}</th><th class="number">{{ t("col_problems") }}</th></tr></thead>
@@ -43,9 +61,14 @@
 {% if report.errors %}<section><h2>{{ t("errors_title") }}</h2><ul class="address" translate="no">{% for e in report.errors %}<li>{{ e.page }}<br><span class="soft" lang="en">{{ e.error }}</span></li>{% endfor %}</ul></section>{% endif %}
 
 {% if owner %}
-<section class="actions">
-  <button class="quiet" data-post="/api/runs/{{ run['id'] }}/share" data-body='{"public": {{ "false" if run["public"] else "true" }}}'>{{ t("unshare" if run["public"] else "share") }}</button>
-  <button class="danger" data-post="/api/runs/{{ run['id'] }}/delete" data-sure="{{ t('delete_sure') }}">{{ t("delete") }}</button>
-  {% if run["public"] %}<p class="soft">{{ t("shared_note") }}</p>{% endif %}
+<section class="sharing">
+  {% if run["public"] %}
+  <p class="match yes">{{ t("shared_note") }}</p>
+  <div class="fix"><pre id="share-link" translate="no">{{ base_url }}/{{ ui }}/runs/{{ run['id'] }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div>
+  {% else %}<p>{{ t("share_note") }}</p>{% endif %}
+  <div class="actions">
+    <button class="{{ 'quiet' if run['public'] else 'go' }}" data-post="/api/runs/{{ run['id'] }}/share" data-body='{"public": {{ "false" if run["public"] else "true" }}}'>{{ t("unshare" if run["public"] else "share") }}</button>
+    <button class="danger" data-post="/api/runs/{{ run['id'] }}/delete" data-sure="{{ t('delete_sure') }}">{{ t("delete") }}</button>
+  </div>
 </section>{% endif %}
 {% endblock %}

@@ -17,6 +17,7 @@
     {% call step("enter", "account_why") %}{% if not user and can_sign_in %}<p><a class="button" href="/{{ ui }}/{{ 'register' if with_email else 'sign-in' }}">{{ t("register") }}</a></p>{% endif %}{% endcall %}
     {% call step("how_1", "how_1_text") %}{% if user %}<p><a class="button" href="/{{ ui }}/dashboard">{{ t("check_mine") }}</a></p>{% endif %}{% endcall %}
     {% call step("how_4", "how_4_text") %}<p><a class="button" href="/{{ ui }}/demo">{{ t("see_example") }}</a></p>{% endcall %}
+    {% call step("how_5", "how_5_text") %}{% endcall %}
     {% call step("ai_title", "feat_web_3") %}{% endcall %}
   </ol>
 </div></section>
@@ -47,7 +48,7 @@ jobs:
           url: http://localhost:3000/{lang}/
           languages: hi,ta") }}{% endcall %}
     {% call step("guide_git_2", "guide_git_2_text") %}{% endcall %}
-    {% call step("guide_git_3", "guide_git_3_text") %}{% endcall %}
+    {% call step("guide_git_3", "guide_git_3_text") %}<p>{{ t("guide_git_prompt") }}</p>{% endcall %}
     {% call step("guide_git_4", "guide_git_4_text") %}{{ code("  contents: write") }}{{ code('          repair-pull-request: "true"') }}
     <p>{{ t("guide_git_allow") }}</p><p class="file" lang="en" translate="no">Settings &gt; Actions &gt; General &gt; Allow GitHub Actions to create and approve pull requests</p>{% endcall %}
   </ol>
@@ -61,7 +62,7 @@ jobs:
   <ol class="route">
     {% call step("guide_own_1", "guide_own_1_text") %}<p class="file" lang="en" translate="no">Windows</p>{{ code("winget install astral-sh.uv") }}<p class="file" lang="en" translate="no">macOS, Linux</p>{{ code("curl -LsSf https://astral.sh/uv/install.sh | sh") }}{% endcall %}
     {% call step("guide_own_2", "guide_own_2_text") %}{{ code('uvx bharatready check "https://example.in/{lang}/" --langs hi,ta --fix') }}{% endcall %}
-    {% call step("how_4", "guide_own_3_text") %}{% endcall %}
+    {% call step("how_4", "guide_own_3_text") %}<p>{{ t("how_5_text") }}</p>{% endcall %}
     {% call step("guide_own_4", "guide_own_4_text") %}{{ code('uvx bharatready check "https://example.in/{lang}/" --langs hi,ta --glossary words.csv') }}{% endcall %}
   </ol>
 </div></section>

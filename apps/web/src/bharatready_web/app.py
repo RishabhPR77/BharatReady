@@ -21,6 +21,7 @@ import httpx2
 from bharatready.languages import LANGUAGES
 from bharatready.llm import PROVIDERS, AiError, try_out
 from bharatready.models import Report
+from bharatready.prompt import explain, opening
 from bharatready.urls import SiteUrls
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import Depends, FastAPI, Request
@@ -412,6 +413,7 @@ def create_app(settings: Settings) -> FastAPI:
             "scores": report.scores(), "grid": view.grid(report),
             "groups": view.by_language(report),
             "states": {lang: view.state(report, lang) for lang in report.languages},
+            "opening": opening(report), "task": explain,
         }  # fmt: skip
 
     async def checked(pool: Any, user: int) -> dict[str, list[Any]]:

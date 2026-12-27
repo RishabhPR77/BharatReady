@@ -1,6 +1,7 @@
 """AI features, tested against a fake provider on this computer. No key and no cost."""
 
 import json
+import re
 import threading
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -10,11 +11,11 @@ from typing import Any
 
 import pytest
 from bharatready import llm as ai
-from bharatready.advice import judge, review, shorter
+from bharatready.advice import MeaningReview, judge, review, shorter
 from bharatready.cli import app
 from bharatready.github import render
-from bharatready.models import Issue, Report
-from bharatready.runner import Options, run
+from bharatready.models import Issue, Report, TextItem
+from bharatready.runner import Options, once, run
 from demo_shop.server import serve
 from typer.testing import CliRunner
 
@@ -159,6 +160,40 @@ def test_only_living_text_models_are_offered(fake: Fake) -> None:
     assert client("gemini").models() == ["gemini-helium", "gemini-3.8-flash"]
 
 
+def test_an_open_model_list_does_not_prove_a_key(fake: Fake) -> None:
+    """OpenRouter shows its models to everyone, so the key is checked separately."""
+    asked: list[str] = []
+    llm = client("openrouter")
+    get = llm._client.get
+    llm._client.get = lambda path, **more: (asked.append(path), get(path, **more))[1]
+    assert llm.models() and asked[0] == "/key"
+    with pytest.raises(ai.AiError, match="did not accept the key"):
+        ai.Llm(ai.PROVIDERS["openrouter"], "", "a-wrong-key").models()
+
+
+def test_a_page_may_name_its_own_language(fake: Fake) -> None:
+    fake.answer = verdicts("wrong")
+    pairs = [
+        (TextItem(selector="p", text=text, rect=(0, 0, 0, 0)), english)
+        for text, english in (("भाषा: हिन्दी", "Language: English"), ("बंद करें", "Open"))
+    ]
+    found = MeaningReview(client()).check(pairs, "hi", "http://a.in/")
+    assert [i.english for i in found] == ["Open"]
+
+
+def test_one_translation_is_one_problem() -> None:
+    def issue(selector: str, page: str, kind: Any = "meaning") -> Issue:
+        return Issue(
+            kind=kind, severity="needs_review", lang="hi", page=page, pages=[page],
+            selector=selector, text="कच्चा कोड", detail="", english="Raw placeholder",
+        )  # fmt: skip
+
+    found = once([issue("h3", "/a"), issue("p", "/b"), issue("h3", "/a", "cut_off"),
+                  issue("p", "/b", "cut_off")])  # fmt: skip
+    assert [i.kind for i in found] == ["meaning", "cut_off", "cut_off"]
+    assert found[0].pages == ["/a", "/b"]
+
+
 def test_recommended_models_are_not_marked_as_leaving() -> None:
     for provider in ai.PROVIDERS.values():
         for name in provider.suggested:
@@ -226,8 +261,14 @@ def test_a_model_that_obeys_hostile_text_changes_no_result(fake: Fake) -> None:
     assert [(i.severity, i.fingerprint) for i in report.new_issues()] == before
     opinion = report.issues[0].opinion
     assert opinion and opinion.suggestion is None and "\u202e" not in opinion.reason
-    text = render(report)
-    assert "@admin" not in text and "http://evil" not in text and "](" not in text
+    # GitHub acts on nothing inside the block of code with the prompt.
+    text = re.sub(r"(?s)\n(`{3,})text\n.*?\n\1\n", "", render(report))
+    assert (
+        "```" not in text
+        and "@admin" not in text
+        and "http://evil" not in text
+        and "](" not in text
+    )
 
 
 def test_review_orders_and_survives_failure(fake: Fake) -> None:
@@ -311,6 +352,27 @@ async def test_shorter_wording_must_fit_the_page(fake: Fake, tmp_path: Path) -> 
     site.shutdown()
     issue = next(i for i in report.issues if i.selector == "#a")
     assert issue.fix is None and issue.wording == "अभी दें"
+
+
+async def test_the_picture_shows_the_text_the_ai_means(fake: Fake, tmp_path: Path) -> None:
+    fake.answer = verdicts("wrong")
+    shop = serve(0)
+    threading.Thread(target=shop.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{shop.server_port}/{{lang}}/cart"
+    options = Options(
+        url=url, languages=["hi"], llm=client(limit=99), ai_meaning=True, out=tmp_path, max_pages=1
+    )
+    report = await run(options)
+    shop.shutdown()
+    found = [i for i in report.issues if i.opinion]
+    assert found
+    sizes = set()
+    for issue in found:
+        if issue.screenshot:
+            head = (tmp_path / issue.screenshot).read_bytes()[16:24]
+            sizes.add((int.from_bytes(head[:4]), int.from_bytes(head[4:])))
+    # Without a place, each one was the same 56 by 44 corner of the page.
+    assert len(sizes) > 1 and (56, 44) not in sizes
 
 
 def test_setup_saves_only_what_works(fake: Fake, monkeypatch: pytest.MonkeyPatch) -> None:

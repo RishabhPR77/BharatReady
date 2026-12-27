@@ -1,17 +1,27 @@
 {# Also shown in the demo on the start page (tour.html). #}
-  <article class="ticket {{ i.severity }}-edge">
+  <article{% if choosing is defined %} data-task="{{ task(i) }}"{% if i.fix and i.fix.verified %} data-css="{{ i.fix.css }}"{% endif %}{% endif %} class="ticket {{ i.severity }}-edge{% if not (i.fix and i.fix.verified) %} simple{% endif %}">
+    <header>
+      <span class="mark" aria-hidden="true" translate="no">{{ icons[i.severity] }}</span>
+      <h4>{{ t("kind_" ~ kind) }}</h4>
+      <p><span class="tag">{{ t("severity_" ~ i.severity) }}</span>{% if report.has_baseline and i.is_new %} <span class="tag">{{ t("new") }}</span>{% endif %}</p>
+      {% if choosing is defined %}<label class="pick" hidden><input type="checkbox"> <span>{{ t("pick") }}</span></label>{% endif %}
+    </header>
     <div class="words">
-    <p><span class="tag {{ i.severity }}"><span aria-hidden="true" translate="no">{{ icons[i.severity] }}</span> <span>{{ t("severity_" ~ i.severity) }}</span></span>{% if report.has_baseline and i.is_new %} <span class="tag">{{ t("new") }}</span>{% endif %}</p>
-    <h4>{{ t("kind_" ~ kind) }}</h4><p translate="no">{{ t("about_" ~ kind) }}</p>
-    <p class="quote" lang="{{ i.lang }}" translate="no">{{ i.text }}</p>
-    <dl>
-      {% if i.english %}<dt>{{ t("english") }}</dt><dd lang="en" translate="no">{{ i.english }}</dd>{% endif %}
-      <dt>{{ t("where") }}</dt><dd class="address" translate="no">{{ i.page }}</dd>
+    <p translate="no">{{ t("about_" ~ kind) }}</p>
+    <dl class="texts">
+      {% if i.english %}<div><dt>{{ t("english") }}</dt><dd lang="en" translate="no">{{ i.english }}</dd></div>{% endif %}
+      <div class="now"><dt lang="{{ i.lang }}" translate="no">{{ native[i.lang] }}</dt><dd class="quote" lang="{{ i.lang }}" translate="no">{{ i.text }}</dd></div>
     </dl>
-    <p class="soft" lang="en" translate="no">{{ i.detail }}</p>
-    {% if i.opinion %}<p><strong>{{ t("ai_says") }}</strong> <span>{{ t("verdict_" ~ i.opinion.verdict) }}</span></p><p lang="en" translate="no">{{ i.opinion.reason }} ({{ i.opinion.model }})</p>{% endif %}
+    {% if not (i.opinion and i.detail.startswith("The AI model thinks")) %}<p class="soft" lang="en" translate="no">{{ i.detail }}</p>{% endif %}
     {% set better = i.wording or (i.opinion and i.opinion.suggestion) %}
-    {% if better %}<p>{{ t("suggestion") }}</p><p lang="{{ i.lang }}" translate="no">{{ better }}</p>{% endif %}
+    {% if i.opinion or better %}
+    <div class="advice">
+      {% if i.opinion %}<p class="opinion"><strong>{{ t("ai_says") }}</strong> <span class="tag verdict-{{ i.opinion.verdict }}">{{ t("verdict_" ~ i.opinion.verdict) }}</span></p>
+      <p lang="en" translate="no">{{ i.opinion.reason }}</p>{% endif %}
+      {% if better %}<div class="better"><p>{{ t("suggestion") }}</p><p class="quote" lang="{{ i.lang }}" translate="no">{{ better }}</p></div>{% endif %}
+      {% if i.opinion %}<p class="model" lang="en" translate="no">{{ i.opinion.model }}</p>{% endif %}
+    </div>{% endif %}
+    <p class="found"><span>{{ t("where") }}</span> <span class="address" translate="no">{{ i.page }}</span></p>
     </div>
     {% if i.screenshot or (i.fix and i.fix.verified) %}
     <div class="look">

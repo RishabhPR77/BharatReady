@@ -182,11 +182,34 @@ async def check_page(
     return list({i.fingerprint: i for i in issues}.values()), texts_of(items)
 
 
+# Whether a text can be seen: it is there, not faded out, and nothing lies on top of it.
+_SHOWS = """(element, text) => {
+    if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const names = element.getAttributeNames();
+    const said = [element.textContent, ...names.map((name) => element.getAttribute(name))];
+    if (!said.some((part) => part.replace(/\\s+/g, " ").includes(text))) return false;
+    element.scrollIntoView({ block: "center", behavior: "instant" });
+    const box = element.getBoundingClientRect();
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return !!top && (element.contains(top) || top.contains(element));
+}"""
+
+
 async def _screenshot(page: Page, issue: Issue, folder: Path, suffix: str = "") -> str | None:
     x, y, w, h = issue.rect
-    if suffix:
-        # The repaired text usually takes more room than the broken one did.
-        box = await page.locator(issue.selector).first.bounding_box()
+    # The surroundings of a text say what it is for. A layout problem is about the text alone.
+    beside, above = (16, 24) if suffix or w or h else (90, 70)
+    if suffix or not (w or h):
+        # The repaired text usually takes more room than the broken one did. And a problem
+        # that the AI model found comes without a place.
+        element = page.locator(issue.selector).first
+        if not suffix and not (
+            await element.count() and await element.evaluate(_SHOWS, " ".join(issue.text.split()))
+        ):
+            return None  # The page has moved on. Better no picture than one of something else.
+        box = await element.bounding_box()
+        if not box and not suffix:
+            return None
         scroll = await page.evaluate("() => [scrollX, scrollY]")
         if box:
             x, y = box["x"] + scroll[0], box["y"] + scroll[1]
@@ -194,8 +217,8 @@ async def _screenshot(page: Page, issue: Issue, folder: Path, suffix: str = "") 
     size = await page.evaluate(
         "() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]"
     )
-    left, top = max(0, x - 16), max(0, y - 24)
-    right, bottom = min(size[0], x + max(w, 40) + 16), min(size[1], y + max(h, 20) + 24)
+    left, top = max(0, x - beside), max(0, y - above)
+    right, bottom = min(size[0], x + max(w, 40) + beside), min(size[1], y + max(h, 20) + above)
     if right - left < 1 or bottom - top < 1:
         return None
     name = f"{issue.fingerprint}{suffix}.png"
@@ -255,6 +278,20 @@ class Control:
 def _stopping() -> bool:
     task = asyncio.current_task()
     return bool(task and task.cancelling())
+
+
+def once(issues: list[Issue]) -> list[Issue]:
+    """A translation is one text in the site's files, so its meaning is one problem, however
+    many places show it."""
+    kept: dict[object, Issue] = {}
+    for issue in issues:
+        text = " ".join(issue.text.split())
+        key = (issue.lang, text, issue.english) if issue.kind == "meaning" else issue.fingerprint
+        first = kept.setdefault(key, issue)
+        if first is not issue:
+            first.pages = sorted({*first.pages, first.page, *issue.pages, issue.page})
+            first.opinion = first.opinion or issue.opinion
+    return list(kept.values())
 
 
 async def run(options: Options) -> Report:
@@ -515,7 +552,8 @@ class _Run:
 
         order = {"breaks": 0, "warning": 1, "needs_review": 2}
         issues = sorted(
-            self.found.values(), key=lambda i: (i.also_in_source, i.lang, order[i.severity], i.page)
+            once(list(self.found.values())),
+            key=lambda i: (i.also_in_source, i.lang, order[i.severity], i.page),
         )
         for issue in issues:
             issue.pages.sort()

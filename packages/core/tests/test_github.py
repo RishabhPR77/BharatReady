@@ -96,7 +96,14 @@ HOSTILE = [
 
 @pytest.mark.parametrize("text", HOSTILE)
 def test_page_text_cannot_act_on_github(text: str) -> None:
-    body = render(report(issue(text, detail=text, page=f"http://x/{text}")))
+    everything = render(report(issue(text, detail=text, page=f"http://x/{text}")))
+    body, found, rest = everything.partition("<details>")
+    block, _, after = rest.partition("</details>\n")
+    body += after
+    # The prompt is one block of code. Its fence is longer than any inside, so nothing ends it.
+    fence = re.search(r"^(`{3,})text$", block, re.M)
+    assert found and fence and block.count(fence[1]) == 2 and "\u202e" not in block
+    assert block.endswith(f"\n{fence[1]}\n\n")
     # Remove inline code the way GitHub parses it. What remains must be harmless.
     outside = re.sub(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)", "", body)
     assert "`" not in outside

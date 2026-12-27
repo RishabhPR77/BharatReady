@@ -26,6 +26,7 @@
       <p class="soft">{{ t("data_key") }} {{ t("ai_limit", count=limits.ai_requests) }}
         <a id="key-page" href="https://example.in/" target="_blank" rel="noopener noreferrer">{{ t("ai_get_key") }}</a></p>
       <button type="button" class="quiet" id="load-models">{{ t("ai_load") }}</button>
+      <p class="match" id="key-state" role="status" data-works="{{ t('ai_works') }}" data-checking="{{ t('ai_checking') }}"></p>
     </div>
     <div id="ai-model" hidden data-recommended="{{ t('ai_recommended') }}">
       <p class="ask" id="model-name">{{ t("ai_model") }}</p>

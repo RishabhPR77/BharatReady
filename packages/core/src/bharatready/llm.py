@@ -39,6 +39,8 @@ class Provider:
     leaving: str = r"(?!)"
     json_schema: bool = True
     needs_key: bool = True
+    # Where to ask about the key itself, when the list of models is open to everyone.
+    key_check: str = ""
 
 
 # Checked against each provider's own documentation on 25 December 2026.
@@ -75,7 +77,7 @@ PROVIDERS = {
             "OPENROUTER_API_KEY", "https://openrouter.ai/settings/keys",
             ("google/gemini-helium", "anthropic/claude-opus-5.6", "openai/gpt-6.2-sol",
              "google/gemma-4-31b-it:free"),
-            "one key for many companies' models, some free",
+            "one key for many companies' models, some free", key_check="/key",
         ),
         Provider(
             "groq", "Groq", "https://api.groq.com/openai/v1",
@@ -217,6 +219,8 @@ class Llm:
     def models(self) -> list[str]:
         """What this key can use right now: suggestions first, then the rest by name."""
         try:
+            if self.provider.key_check:
+                self._client.get(self.provider.key_check, cast_to=object)
             raw = [m.to_dict() for m in self._client.models.list()]
         except Exception as error:
             raise self._error(error) from None
