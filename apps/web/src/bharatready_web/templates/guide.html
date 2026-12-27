@@ -4,6 +4,7 @@
 {% import "icons.html" as icons_ %}
 {% set ways = (("web", "site", "feat_web"), ("github", "branch", "feat_git"), ("claude", "chat", "feat_ai"), ("computer", "screen", "claude_local")) %}
 {% block title %}{{ t("feat_title") }}{% endblock %}
+{% block about %}{{ t("feat_title") }}: {% for _, _, title in ways %}{{ t(title) }}{{ ", " if not loop.last }}{% endfor %}. {{ t("guide_lead") }}{% endblock %}
 {% block sign %}>{{ t("feat_title") }}{% endblock %}
 {% block beside %}<p class="lead">{{ t("guide_lead") }}</p>{% endblock %}
 {% macro code(text) %}<div class="fix{{ ' whole' if "\n" in text }}"><pre lang="en" translate="no">{{ text }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div>{% endmacro %}

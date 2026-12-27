@@ -16,6 +16,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, ClassVar
 from urllib.parse import parse_qs, urlencode, urlsplit
+from xml.etree import ElementTree
 
 import asyncpg
 import httpx2
@@ -439,6 +440,43 @@ async def test_the_tab_shows_the_logo(site: Site) -> None:
     for ui in view.UI:
         name = view.SIGNS.get(ui, "BharatReady")
         assert (await client.get(f"/{ui}/privacy")).text.count(f'height="40">{name}<') == 2
+
+
+async def test_search_engines_and_assistants_can_read_it(site: Site) -> None:
+    client = await site.visitor()
+    robots = await client.get("/robots.txt")
+    assert robots.headers["content-type"].startswith("text/plain")
+    base = re.search(r"Sitemap: (.+)/sitemap.xml", robots.text)
+    assert base and "Disallow: /\n" not in robots.text
+    sitemap = ElementTree.fromstring((await client.get("/sitemap.xml")).content)
+    listed = [str(e.text) for e in sitemap.iter() if e.tag.endswith("}loc")]
+    assert len(listed) == len(set(listed)) == 4 * len(view.UI)
+    descriptions = set()
+    for url in listed:
+        answer = await client.get(url.removeprefix(base[1]))
+        assert answer.status_code == 200, url
+        assert (
+            f'<link rel="canonical" href="{url}">' in answer.text and "noindex" not in answer.text
+        )
+        found = re.search(r'<meta name="description" content="([^"]+)">', answer.text)
+        assert found and "{" not in found[1], url
+        descriptions.add(found[1])
+    # The home page and the privacy page share one text in each language.
+    assert len(descriptions) == 3 * len(view.UI)
+    for ui in view.UI:
+        home = (await client.get(f"/{ui}/")).text
+        facts = re.search(r'<script type="application/ld\+json">(.+?)</script>', home, re.S)
+        assert facts and json.loads(facts[1])["name"] == "BharatReady"
+    # The addresses in the text for assistants exist, and so do the places in the pages.
+    text = (await client.get("/llms.txt")).text
+    assert text.startswith("# BharatReady\n") and "{base}" not in text and "{languages}" not in text
+    for link in re.findall(rf"\]\({re.escape(base[1])}([^)]+)\)", text):
+        path, _, place = link.partition("#")
+        answer = await client.get(path)
+        assert answer.status_code == 200 and (not place or f'id="{place}"' in answer.text), link
+    # Pages that are not for everybody stay out of search engines.
+    assert 'content="noindex"' in (await client.get("/en/sign-in")).text
+    assert (await client.get("/runs/none/images/a.png")).headers["x-robots-tag"] == "noindex"
 
 
 async def test_public_pages_and_protection(site: Site) -> None:
@@ -1729,7 +1767,7 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         text = await page.locator("#plan-prompt").inner_text()
         assert text.startswith("Repair the problems") and text.count("\nProblem ") == 1
         await page.get_by_role("button", name="Copy the prompt").click()
-        await page.locator("#plan").get_by_text("Copied").wait_for()
+        await page.locator("#plan").get_by_role("button", name="Copied").wait_for()
         copied = await page.evaluate("navigator.clipboard.readText()")
         assert copied.replace("\r", "").strip() == text.strip()
         await page.get_by_role("button", name="Close", exact=True).click()
@@ -1802,13 +1840,13 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await stations.nth(4).click()
         await page.locator(".scene.now .grid").wait_for()
         await stations.nth(2).click()
-        assert await page.locator("#tour-url").inner_text() == "https://demo-shop.example/{lang}/"
+        assert await page.locator("#tour #url").input_value() == "https://demo-shop.example/{lang}/"
         await page.locator("#tour .stations li:nth-child(4) [aria-current]").wait_for()
         assert await page.locator(".scene.now .ride").count() == 1
         # The last stop ends with the real prompt for the two problems that were ticked.
         await stations.nth(6).click()
-        await page.locator(".scene.now .plan pre").wait_for()
-        assert (await page.locator(".scene.now pre").inner_text()).count("\nProblem ") == 2
+        await page.locator("#tour .plan[open] pre").first.wait_for()
+        assert (await page.locator("#plan-prompt").inner_text()).count("\nProblem ") == 2
         await page.locator("#how .play").click()
         assert await page.locator("#tour.moving").count() == 0
         # The guide opens at the way that was chosen, and shows only that one.

@@ -1,4 +1,3 @@
-{# Also shown in the demo on the start page (tour.html). #}
   <article{% if choosing is defined %} data-task="{{ task(i) }}"{% if i.fix and i.fix.verified %} data-css="{{ i.fix.css }}"{% endif %}{% endif %} class="ticket {{ i.severity }}-edge{% if not (i.fix and i.fix.verified) %} simple{% endif %}">
     <header>
       <span class="mark" aria-hidden="true" translate="no">{{ icons[i.severity] }}</span>

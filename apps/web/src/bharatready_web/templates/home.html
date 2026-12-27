@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% import "icons.html" as icons_ %}
 {% block kind %}home{% endblock %}
+{% block title %}{{ t("headline")|replace("*", "") }}{% endblock %}
+{% block facts %}<script type="application/ld+json">{{ product(t, ui)|tojson }}</script>
+{% endblock %}
 {% block page %}
 <div class="sky">
   <div class="hero">

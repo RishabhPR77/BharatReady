@@ -1,0 +1,40 @@
+{# The scores and the problems. Also shown in the demo on the start page (tour.html). #}
+{% set icons = {"breaks": "✕", "warning": "!", "needs_review": "?"} %}
+{% set choosing = true %}
+<div class="overview">
+<section class="board">
+{% include "board.html" %}
+<p class="soft">{{ t("score_help") }}{% if report.fixed %} {{ t("fixed", count=report.fixed) }}{% endif %}</p>
+</section>
+
+<section>
+<h2>{{ t("grid_title") }}</h2>
+{% if grid %}
+{% include "grid.html" %}
+{% else %}<p>{{ t("no_problems") }}</p>{% endif %}
+</section>
+</div>
+
+{% if grid %}
+<h2>{{ t("issues_title") }}</h2>
+<div id="choose" data-opening="{{ opening }}">
+<p class="lead pick-note" hidden>{{ t("pick_note") }}</p>
+{% for lang, issues in groups if issues %}
+<div class="stop">
+  <h3 class="name" lang="{{ lang }}" translate="no">{{ native[lang] }}</h3>
+  {% for kind, found in issues|groupby("kind") %}
+  <div id="{{ lang }}-{{ kind }}" class="kind">
+  {% for i in found %}
+{% include "ticket.html" %}
+  {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+<div class="picker" hidden>
+  <label><input type="checkbox" id="pick-all"> <span>{{ t("pick_all") }}</span></label>
+  <p role="status" data-text="{{ t('pick_count') }}"></p>
+  <button type="button" class="go" id="pick-go" disabled>{{ t("pick_go") }}</button>
+</div>
+</div>
+{% endif %}

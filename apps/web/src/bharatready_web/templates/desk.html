@@ -1,0 +1,53 @@
+{# Signing in and accounts. Also shown in the demo on the start page (tour.html). #}
+{% import "icons.html" as icons_ %}
+{% macro new_password() %}
+    <label for="password">{{ t("password" if path == "register" else "new_password") }}</label>
+    <div class="field">{{ icons_.icon("lock") }}<input id="password" name="password" type="password" required maxlength="{{ longest }}" autocomplete="new-password" aria-describedby="password-help"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+    <ul id="password-help" class="rules" data-least="{{ shortest }}" data-needs="{{ t('password_rules') }}">
+      {% for rule, text in (("length", t("password_help", shortest=shortest)), ("upper", t("rule_upper")), ("lower", t("rule_lower")), ("number", t("rule_number")), ("special", t("rule_special"))) %}<li data-rule="{{ rule }}">{{ text }}</li>
+      {% endfor %}</ul>
+    <label for="again">{{ t("password_again") }}</label>
+    <div class="field">{{ icons_.icon("lock") }}<input id="again" name="again" type="password" required maxlength="{{ longest }}" autocomplete="new-password" aria-describedby="match"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+    <p id="match" class="match" role="status" data-yes="{{ t('match_yes') }}" data-no="{{ t('match_no') }}"></p>
+{% endmacro %}
+<div class="desk">
+  <section>
+  {% if note %}<p class="note" role="status">{{ t(note) }}</p>{% endif %}
+  {% if path in ("sign-in", "register") and (with_google or with_github) %}
+    {% if with_google %}<a class="button google" href="/login/google?ui={{ ui }}">{{ icons_.google() }}<span>{{ t("google") }}</span></a>{% endif %}
+    {% if with_github %}
+    <a class="button github" href="/login?ui={{ ui }}">{{ icons_.github() }}<span>{{ t("sign_in") }}</span></a>
+    {% endif %}
+    {% if with_email %}<p class="or"><span>{{ t("or") }}</span></p>{% endif %}
+  {% endif %}
+  {% if with_email %}
+  <form data-api="/api/{{ path }}" data-ui="{{ ui }}">
+  {% if path == "change" %}<input type="hidden" name="key" id="key">{% endif %}
+  {% if path in ("sign-in", "register", "forgot") %}
+    <label for="email">{{ t("email") }}</label>
+    <div class="field">{{ icons_.icon("mail") }}<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="{{ email }}"></div>
+  {% endif %}
+  {% if path in ("confirm", "reset") %}
+    <label for="code">{{ t("code") }}</label>
+    <div class="digits"><input id="code" name="code" required inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" autofocus>{% for _ in range(6) %}<span aria-hidden="true"></span>{% endfor %}</div>
+  {% endif %}
+  {% if path == "sign-in" %}
+    <label for="password">{{ t("password") }}</label>
+    <div class="field">{{ icons_.icon("lock") }}<input id="password" name="password" type="password" required maxlength="{{ longest }}" autocomplete="current-password"><button type="button" class="peek" aria-label="{{ t('show_password') }}" data-show="{{ t('show_password') }}" data-hide="{{ t('hide_password') }}" aria-pressed="false">{{ icons_.icon("eye") }}</button></div>
+  {% elif path in ("register", "reset", "change") %}{{ new_password() }}{% endif %}
+    <button class="go">{{ t({"sign-in": "enter", "register": "register", "forgot": "send_code", "confirm": "confirm_button", "reset": "reset_button", "change": "reset_button"}[path]) }}</button>
+  </form>
+  {% if path == "sign-in" %}<p class="lost"><a href="/{{ ui }}/forgot">{{ icons_.icon("key") }}<span>{{ t("forgot") }}</span></a></p>{% endif %}
+  {% if path in ("confirm", "reset") %}<p>{{ t("no_code") }}</p><p><button type="button" class="quiet" data-post="/api/code-again" data-body='{"ui": "{{ ui }}"}'>{{ t("code_again") }}</button></p>{% endif %}
+  {% endif %}
+  </section>
+  <section class="board">
+  {% if path == "sign-in" and with_email %}<h2>{{ t("new_here") }}</h2><p>{{ t("new_here_text") }}</p><p><a class="button" href="/{{ ui }}/register">{{ t("register") }}</a></p>
+  {% elif path == "register" %}<h2>{{ t("have_account") }}</h2><p><a class="button" href="/{{ ui }}/sign-in">{{ t("enter") }}</a></p>{% endif %}
+  <ul class="reasons">
+    <li>{{ icons_.icon("site") }}<span>{{ t("reason_1") }}</span></li>
+    <li>{{ icons_.icon("report") }}<span>{{ t("reason_2") }}</span></li>
+    <li>{{ icons_.icon("lock") }}<span>{{ t("reason_3") }}</span></li>
+  </ul>
+  </section>
+</div>

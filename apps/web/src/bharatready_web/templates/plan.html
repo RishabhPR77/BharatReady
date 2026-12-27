@@ -1,0 +1,9 @@
+<dialog id="plan" class="plan" aria-labelledby="plan-title">
+  <h2 id="plan-title">{{ t("pick_title") }}</h2>
+  <p>{{ t("pick_how") }}</p>
+  <div class="fix"><pre id="plan-prompt" lang="en" translate="no" tabindex="0"></pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("pick_copy") }}</button></div>
+  <div id="plan-own"><p>{{ t("pick_css") }}</p>
+  <div class="fix"><pre id="plan-css" translate="no" tabindex="0"></pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("copy") }}</button></div></div>
+  <p class="soft">{{ t("pick_after") }}</p>
+  <form method="dialog"><button class="quiet">{{ t("close") }}</button></form>
+</dialog>

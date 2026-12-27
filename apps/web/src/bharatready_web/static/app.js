@@ -136,11 +136,12 @@ function demo(root, build) {
   const letters = (text) =>
     Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((part) => part.segment) : [...text];
   const type = async (into, text, time, mine) => {
-    into.textContent = still ? text : "";
+    const what = "value" in into ? "value" : "textContent";
+    into[what] = still ? text : "";
     if (still) return;
     into.classList.add("typing");
     for (const letter of letters(text)) {
-      into.textContent += letter;
+      into[what] += letter;
       into.scrollLeft = into.scrollWidth;
       await wait(time, mine);
     }
@@ -206,11 +207,15 @@ function demo(root, build) {
 
 // How it works: the real pages of this website.
 if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) => {
-  const [view, url, ride] = [one(".view"), $("tour-url"), $("tour-ride")];
+  const [frame, view, url, ride] = [one(".window"), one(".view"), $("url"), $("tour-ride")];
   const scenes = all(".scene");
-  const slider = one(".compare input");
-  const boxes = all(".choices input");
-  const wanted = all(".chosen b");
+  const [desk, form, , results] = scenes;
+  const first = $("hi-clipped");
+  const slider = first.querySelector(".compare input");
+  const boxes = all("[name=languages]");
+  const picks = all(".pick input").slice(0, 2);
+  const [plan, copy] = [$("plan"), one("#plan .copy")];
+  const [copyText, start] = [copy.textContent, form.querySelector("button.go")];
   // Scrolls the page in the window like a visitor, and returns where the target then is.
   const reach = (target, x = 0.5, y = 0.6) => {
     const scene = target.closest(".scene");
@@ -230,16 +235,31 @@ if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) =>
     await move(target, mine);
     await press(target, mine);
   };
+  // For what stays in place while the page scrolls.
+  const clickFixed = async (target, mine) => {
+    const [box, edge] = [target.getBoundingClientRect(), frame.getBoundingClientRect()];
+    const left = box.left - edge.left - frame.clientLeft + box.width / 2;
+    hand.style.translate = `${left}px ${box.top - edge.top - frame.clientTop + box.height * 0.6}px`;
+    await wait(950, mine);
+    await press(target, mine);
+  };
+  const tick = (box, on) => {
+    box.checked = on;
+    box.dispatchEvent(new Event("change", { bubbles: true }));
+  };
   const show = (n) => {
+    plan.scrollTop = 0;
+    plan.open = false;
+    copy.textContent = copyText;
+    tick($("pick-all"), false);
     scenes.forEach((scene, m) => scene.classList.toggle("now", m === n));
     view.scrollTo({ top: 0, behavior: "instant" });
     $("tour-path").textContent = scenes[n].dataset.path;
   };
-  const choose = (code, on) => {
-    boxes.find((box) => box.value === code).checked = on;
-    wanted.find((name) => name.lang === code).hidden = !on;
+  // Hindi is ticked from the start, as in the app.
+  const languages = (codes) => {
+    for (const box of boxes) if (box.checked !== codes.includes(box.value)) tick(box, !box.checked);
   };
-  const label = (code) => boxes.find((box) => box.value === code).parentElement;
   const travel = (done) => {
     const text = one(".progress-text");
     const bar = one("progress");
@@ -255,27 +275,29 @@ if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) =>
     async (mine) => {
       show(0);
       await wait(700, mine);
-      await click(one(".google"), mine);
+      await click(desk.querySelector(".button, .go"), mine);
     },
     async (mine) => {
       show(1);
-      for (const name of wanted) choose(name.lang, false);
+      languages(["hi"]);
       if (!still) {
-        url.textContent = "";
+        url.value = "";
         await click(url.parentElement, mine);
       }
-      await type(url, url.dataset.text, 55, mine);
+      await type(url, frame.dataset.address, 55, mine);
       await wait(700, mine);
     },
     async (mine) => {
       show(1);
-      url.textContent = url.dataset.text;
-      for (const name of wanted) choose(name.lang, still);
-      for (const name of wanted) {
-        await click(label(name.lang), mine);
-        choose(name.lang, true);
+      url.value = frame.dataset.address;
+      const wanted = frame.dataset.languages.split(" ");
+      languages(still ? wanted : ["hi"]);
+      for (const box of boxes) {
+        if (box.checked || !wanted.includes(box.value)) continue;
+        await click(box.parentElement, mine);
+        tick(box, true);
       }
-      await click($("tour-start"), mine);
+      await click(start, mine);
     },
     async (mine) => {
       show(2);
@@ -290,12 +312,13 @@ if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) =>
     },
     async (mine) => {
       show(3);
-      await move(one(".figure"), mine);
+      await move(results.querySelector(".figure"), mine);
       await wait(1900, mine);
-      await click(one('.cell[href="#hi-clipped"]'), mine);
+      await click(results.querySelector('.cell[href="#hi-clipped"]'), mine);
     },
     async (mine) => {
-      show(4);
+      show(3);
+      reach(first);
       compare(still ? 50 : 100);
       await wait(600, mine);
       await move(slider, mine, 0.97);
@@ -307,40 +330,24 @@ if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) =>
       }
       hand.classList.remove("press", "drag");
       await wait(1500, mine);
-      await move(one(".repair"), mine, 0.2);
+      await move(first.querySelector(".repair"), mine, 0.2);
       await wait(1500, mine);
     },
     async (mine) => {
-      show(5);
-      const [few, plan, copy] = [one(".few"), one(".plan"), one(".copied")];
-      const picks = all(".mini input");
-      const status = one(".picker p");
-      const mark = (n) => {
-        picks.forEach((box, m) => {
-          box.checked = m < n;
-          box.closest(".mini").classList.toggle("picked", m < n);
-        });
-        status.textContent = status.dataset.text.replace("{count}", n);
-      };
-      const turn = (ready) => {
-        few.hidden = ready;
-        plan.hidden = !ready;
-        view.scrollTo({ top: 0, behavior: "instant" });
-      };
-      copy.textContent = copy.dataset.copy;
-      turn(still);
-      mark(still ? 2 : 0);
-      if (still) return;
-      await wait(900, mine);
-      for (const n of [1, 2]) {
-        await click(picks[n - 1].parentElement, mine);
-        mark(n);
+      show(3);
+      for (const box of picks) {
+        await click(box.parentElement, mine);
+        tick(box, true);
         await wait(400, mine);
       }
-      await click(one(".picker .button"), mine);
-      turn(true);
-      await wait(1500, mine);
-      await click(copy, mine);
+      await clickFixed($("pick-go"), mine);
+      $("pick-go").click(); // Writes the prompt, as in a real report.
+      if (still) return;
+      await wait(2200, mine);
+      const below = copy.getBoundingClientRect().bottom - plan.getBoundingClientRect().bottom;
+      plan.scrollBy({ top: below + 24, behavior: "smooth" });
+      await wait(700, mine);
+      await clickFixed(copy, mine);
       copy.textContent = copy.dataset.copied;
       await wait(1900, mine);
     },
@@ -484,7 +491,9 @@ if ($("choose")) {
     $("plan-prompt").textContent = [$("choose").dataset.opening, ...tasks].join("\n\n");
     $("plan-css").textContent = [...css].join("\n\n");
     $("plan-own").hidden = !css.size;
-    $("plan").showModal();
+    // In the demo it opens inside the window of the demo.
+    if ($("tour")) $("plan").open = true;
+    else $("plan").showModal();
     $("plan-prompt").scrollTop = 0;
   });
   // A browser may keep the ticks when the page is loaded again.

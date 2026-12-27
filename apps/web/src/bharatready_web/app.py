@@ -35,7 +35,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Route
 
-from bharatready_web import accounts, connect, db, google, remote, view
+from bharatready_web import accounts, connect, db, found, google, remote, view
 from bharatready_web.config import Settings
 from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
 from bharatready_web.guard import GuardProxy, NotAllowed, resolve
@@ -243,7 +243,9 @@ def create_app(settings: Settings) -> FastAPI:
         response.headers.update(HEADERS)
         if settings.https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if not request.url.path.startswith(("/static/", "/demo/")):
+        if request.url.path.startswith("/runs/"):
+            response.headers["X-Robots-Tag"] = "noindex"  # Pictures of a shared report.
+        if not request.url.path.startswith(("/static/", "/demo/", *found.FILES)):
             response.headers["Cache-Control"] = "private, no-store"
         elif response.status_code == 200:
             # Vercel's network keeps a copy until the next version is published.
@@ -298,7 +300,8 @@ def create_app(settings: Settings) -> FastAPI:
             signs=view.SIGNS, limits=limits, on_demand=settings.on_demand,
             can_sign_in=settings.can_sign_in, with_google=settings.with_google,
             with_github=bool(settings.github_id), with_email=settings.can_mail,
-            path=values.pop("path", ""), base_url=settings.base_url, **values,
+            path=values.pop("path", ""), listed=values.pop("listed", False),
+            base_url=settings.base_url, **values,
         )  # fmt: skip
         return HTMLResponse(html, status)
 
@@ -361,6 +364,13 @@ def create_app(settings: Settings) -> FastAPI:
         # Without the database, so that uptime checks do not keep it awake.
         return {"status": "ok"}
 
+    async def for_machines(request: Request) -> Response:
+        kind, write = found.FILES[request.url.path]
+        return Response(write(settings.base_url), media_type=kind)
+
+    for path in found.FILES:
+        app.add_api_route(path, for_machines, methods=["GET", "HEAD"])
+
     @app.get("/")
     async def root(request: Request) -> Response:
         return RedirectResponse(f"/{browser_language(request)}/", 302)
@@ -384,22 +394,25 @@ def create_app(settings: Settings) -> FastAPI:
         return page(
             ui, "home.html", None, languages=[*LANGUAGES][1:],
             report=demo_report, images="/demo/images", **report_values(demo_report),
+            # The demo there shows the sign-in page, the form and a report.
+            providers=ONLINE, longest=accounts.LONGEST, listed=True,
+            product=partial(found.product, settings.base_url),
         )  # fmt: skip
 
     @app.get("/{ui}/guide")
     async def guide(ui: Ui, user: Visitor) -> Response:
-        return page(ui, "guide.html", user, path="guide")
+        return page(ui, "guide.html", user, path="guide", listed=True)
 
     @app.get("/{ui}/privacy")
     async def privacy(ui: Ui, user: Visitor) -> Response:
-        return page(ui, "privacy.html", user, path="privacy")
+        return page(ui, "privacy.html", user, path="privacy", listed=True)
 
     @app.get("/{ui}/demo")
     async def demo(ui: Ui, user: Visitor) -> Response:
         return page(
             ui, "report.html", user, path="demo", demo=True, run=None, report=demo_report,
             images="/demo/images", owner=False, **report_values(demo_report),
-            trends=view.trends(demo_runs), runs=demo_runs,
+            trends=view.trends(demo_runs), runs=demo_runs, listed=True,
         )  # fmt: skip
 
     @app.get("/demo/images/{name}")
