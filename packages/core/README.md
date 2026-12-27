@@ -4,6 +4,8 @@ Finds the bugs that appear when a website is shown in Indian languages: cut-off 
 
 It opens your site in a real browser at phone size, measures every piece of text, and writes a report with screenshots. With `--fix` it also tries CSS repairs in the browser and keeps those that work.
 
+Tick the problems you want to repair in the report, and it writes one prompt for your AI assistant.
+
 ## One line, nothing to install first
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/):
@@ -30,6 +32,7 @@ Then ask: *"Check http://localhost:3000/{lang}/cart in Tamil, and repair what is
 
 - [Try it without installing anything](https://bharatready.vercel.app)
 - [GitHub Action](https://github.com/RishabhPR77/BharatReady/blob/main/docs/ACTION.md): checks every pull request, and can send repairs as one
+- [What is new](https://github.com/RishabhPR77/BharatReady/blob/main/CHANGELOG.md)
 - [All settings and how well it works](https://github.com/RishabhPR77/BharatReady)
 
 MIT licence.

@@ -224,7 +224,7 @@ wheels = [
 
 [[package]]
 name = "bharatready"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "jinja2" },

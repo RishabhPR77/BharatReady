@@ -1,6 +1,6 @@
 [project]
 name = "bharatready"
-version = "0.1.0"
+version = "0.1.1"
 description = "Finds cut-off, clipped and untranslated text on websites in 12 Indian languages, and tests the repairs"
 readme = "README.md"
 license = "MIT"
@@ -50,6 +50,7 @@ shorten = [
 Homepage = "https://bharatready.vercel.app"
 Source = "https://github.com/RishabhPR77/BharatReady"
 Issues = "https://github.com/RishabhPR77/BharatReady/issues"
+Changelog = "https://github.com/RishabhPR77/BharatReady/blob/main/CHANGELOG.md"
 
 [project.scripts]
 bharatready = "bharatready.cli:main"
