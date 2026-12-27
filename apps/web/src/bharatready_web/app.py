@@ -34,7 +34,7 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Route
 
-from bharatready_web import accounts, db, google, remote, view
+from bharatready_web import accounts, connect, db, google, remote, view
 from bharatready_web.config import Settings
 from bharatready_web.github import ActionTokens, SignInError, account, sign_in_url
 from bharatready_web.guard import GuardProxy, NotAllowed, resolve
@@ -87,6 +87,11 @@ class NewRun(BaseModel):
 
 class Host(BaseModel):
     host: str = Field(max_length=253)
+
+
+class Allow(Host):
+    ui: str = Field(max_length=5)
+    request: str = Field(max_length=connect.LONGEST_REQUEST)
 
 
 class SignIn(BaseModel):
@@ -183,6 +188,7 @@ def create_app(settings: Settings) -> FastAPI:
     # Brevo's free plan sends 300 emails a day.
     mails, mails_from, all_mails = Often(4, 3600), Often(10, 3600), Often(250, 86400)
     assistants, new_tokens = Often(60, 60), Often(20, 3600)
+    connector = connect.Connector(settings.secret, settings.base_url)
     demo_runs, demo_report = view.demo()
     # Locks a visitor's AI key before their own browser keeps it for one check.
     lock = hashlib.sha256(f"ai:{settings.secret}".encode()).digest()
@@ -220,8 +226,9 @@ def create_app(settings: Settings) -> FastAPI:
         response: Response
         # Other sites cannot make a signed-in visitor's browser change anything here.
         # Uploaded reports come from GitHub Actions and carry their own proof instead. So do
-        # AI assistants, which are not browsers and name no origin.
-        own_proof = request.url.path == "/api/reports" or (
+        # AI assistants, which are not browsers and name no origin. Nobody's sign-in matters
+        # where an assistant introduces itself and exchanges its code.
+        own_proof = request.url.path in ("/api/reports", "/oauth/register", "/oauth/token") or (
             request.url.path == "/mcp" and "origin" not in request.headers
         )
         if (
@@ -290,7 +297,7 @@ def create_app(settings: Settings) -> FastAPI:
             signs=view.SIGNS, limits=limits, on_demand=settings.on_demand,
             can_sign_in=settings.can_sign_in, with_google=settings.with_google,
             with_github=bool(settings.github_id), with_email=settings.can_mail,
-            path=values.pop("path", ""), **values,
+            path=values.pop("path", ""), base_url=settings.base_url, **values,
         )  # fmt: skip
         return HTMLResponse(html, status)
 
@@ -300,6 +307,11 @@ def create_app(settings: Settings) -> FastAPI:
         return ui
 
     Ui = Annotated[str, Depends(language)]
+
+    def browser_language(request: Request) -> str:
+        wanted = request.headers.get("accept-language", "").lower().split(",")
+        codes = [part.strip().split(";")[0].split("-")[0] for part in wanted]
+        return next((c for c in codes if c in view.UI), "en")
 
     async def confirmed(pool: Any, user: int, host: str) -> bool:
         return bool(
@@ -350,9 +362,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/")
     async def root(request: Request) -> Response:
-        wanted = request.headers.get("accept-language", "").lower().split(",")
-        codes = [part.strip().split(";")[0].split("-")[0] for part in wanted]
-        return RedirectResponse(f"/{next((c for c in codes if c in view.UI), 'en')}/", 302)
+        return RedirectResponse(f"/{browser_language(request)}/", 302)
 
     # Before the pages, because /{ui}/runs/... would match this address too.
     @app.get("/api/runs/{run_id}")
@@ -361,13 +371,19 @@ def create_app(settings: Settings) -> FastAPI:
         return {key: run[key] for key in ("status", "done", "total", "error")}
 
     @app.get("/{ui}/")
-    async def home(ui: Ui, user: Visitor) -> Response:
+    async def home(request: Request, ui: Ui, user: Visitor) -> Response:
         if user:
-            return RedirectResponse(f"/{ui}/dashboard", 302)
+            # Every way to sign in leads here. Somebody may be on the way to connect an assistant.
+            waiting = "connect" if waiting_wish(request) else "dashboard"
+            return RedirectResponse(f"/{ui}/{waiting}", 302)
         return page(
             ui, "home.html", None, languages=[*LANGUAGES][1:],
             report=demo_report, images="/demo/images", **report_values(demo_report),
         )  # fmt: skip
+
+    @app.get("/{ui}/guide")
+    async def guide(ui: Ui, user: Visitor) -> Response:
+        return page(ui, "guide.html", user, path="guide")
 
     @app.get("/{ui}/privacy")
     async def privacy(ui: Ui, user: Visitor) -> Response:
@@ -485,7 +501,8 @@ def create_app(settings: Settings) -> FastAPI:
         if not user:
             return RedirectResponse(f"/{ui}/", 302)
         found = await request.app.state.pool.fetch(
-            "SELECT id, host, used_at FROM tokens WHERE user_id = $1 ORDER BY created_at",
+            """SELECT id, host, used_at, app FROM tokens
+               WHERE user_id = $1 AND (code IS NULL OR renew IS NOT NULL) ORDER BY created_at""",
             user["id"],
         )
         return page(ui, "me.html", user, path="account", tokens=found)
@@ -573,11 +590,117 @@ def create_app(settings: Settings) -> FastAPI:
         return -1 - secrets.randbits(62)
 
     async def enter(request: Request, user: int) -> None:
+        wish = request.session.get("connect")
         request.session.clear()
+        if wish:
+            request.session["connect"] = wish
         request.session["user"] = user
         request.session["version"] = await request.app.state.pool.fetchval(
             "SELECT version FROM users WHERE id = $1", user
         )
+
+    # --- Connecting an assistant with one click. See connect.py. ---------------------
+
+    documents = connect.about_us(settings.base_url)
+
+    @app.get("/.well-known/oauth-protected-resource")
+    @app.get("/.well-known/oauth-protected-resource/mcp")
+    async def about_resource() -> dict[str, Any]:
+        return documents["resource"]
+
+    @app.get("/.well-known/oauth-authorization-server")
+    async def about_server() -> dict[str, Any]:
+        return documents["server"]
+
+    async def for_program(answer: Awaitable[dict[str, Any]], status: int = 200) -> Response:
+        try:
+            return JSONResponse(await answer, status)
+        except connect.Refused as error:
+            told = {"error": error.name, "error_description": error.text}
+            return JSONResponse(told, 400)
+        except Problem as error:
+            told = {"error": "invalid_request", "error_description": error.message}
+            return JSONResponse(told, error.status)
+
+    @app.post("/oauth/register")
+    async def register_assistant(request: Request) -> Response:
+        async def answer() -> dict[str, Any]:
+            return connector.register(await body(request, BODY_LIMIT))
+
+        return await for_program(answer(), 201)
+
+    @app.post("/oauth/token")
+    async def exchange(request: Request) -> Response:
+        async def answer() -> dict[str, Any]:
+            return await connector.token(request.app.state.pool, await body(request, BODY_LIMIT))
+
+        return await for_program(answer())
+
+    def wish_of(query: str, ui: str) -> connect.Request:
+        try:
+            return connector.read(query)
+        except (connect.NotValid, connect.Refused):
+            raise says(ui, "con_over") from None
+
+    def waiting_wish(request: Request) -> str:
+        """The wish that brought this visitor here, unless that was long ago."""
+        query, since = request.session.get("connect", ["", 0])
+        return str(query) if since > time.time() - 1800 else ""
+
+    @app.get("/oauth/authorize")
+    async def authorize(request: Request, user: Visitor) -> Response:
+        ui = request.state.ui = browser_language(request)
+        try:
+            connector.read(request.url.query)
+        except connect.Refused as error:
+            return RedirectResponse(error.text, 302)
+        except connect.NotValid:
+            raise says(ui, "con_over") from None
+        if not (user or settings.can_sign_in):
+            raise Problem("Sign-in is not set up on this server.", 503)
+        request.session["connect"] = [request.url.query, int(time.time())]
+        return RedirectResponse(f"/{ui}/{'connect' if user else 'sign-in'}", 302)
+
+    @app.get("/{ui}/connect")
+    async def connect_page(request: Request, ui: Ui, user: Visitor) -> Response:
+        if not (query := waiting_wish(request)):
+            raise says(ui, "con_over")
+        if not user:
+            return RedirectResponse(f"/{ui}/sign-in", 302)
+        host = await request.app.state.pool.fetchval(
+            "SELECT host FROM runs WHERE user_id = $1 ORDER BY created_at DESC LIMIT 1", user["id"]
+        )
+        return page(ui, "connect.html", user, path="connect", wish=wish_of(query, ui),
+                    query=query, host=host or "")  # fmt: skip
+
+    @app.post("/api/connect")
+    async def allow(request: Request, user: Member) -> dict[str, str]:
+        wanted = await fields(request, Allow)
+        new_tokens.check(user["id"])
+        # From the page and not from the cookie: another tab may have started a newer wish,
+        # and the user has to get exactly what this page showed.
+        wish = wish_of(wanted.request, wanted.ui)
+        host = await allowed_host(wanted.host)
+        go = await connector.allow(
+            request.app.state.pool, wish, user["id"], host, remote.MOST_TOKENS
+        )  # fmt: skip
+        if not go:
+            raise too_many_tokens()
+        request.session.pop("connect", None)
+        return {"go": go}
+
+    def too_many_tokens() -> Problem:
+        return Problem(f"You can have {remote.MOST_TOKENS} tokens. Delete one first.")
+
+    async def allowed_host(name: str) -> str:
+        """The one website of a new token."""
+        name = name.strip()
+        host, port = site_of(name if "://" in name else f"https://{name}")
+        try:
+            await resolve(host, port, settings.allow_private)
+        except NotAllowed as error:
+            raise Problem(str(error)) from error
+        return host
 
     @app.get("/{ui}/{name}")
     async def account_page(request: Request, ui: Ui, name: str, user: Visitor) -> Response:
@@ -588,7 +711,7 @@ def create_app(settings: Settings) -> FastAPI:
             pass  # Its link also works for somebody who is signed in, or on another device.
         elif user or not (settings.can_mail or (settings.can_sign_in and name == "sign-in")):
             return RedirectResponse(f"/{ui}/", 302)
-        email, note = "", ""
+        email, note = "", "con_note" if waiting_wish(request) else ""
         if name in ("sign-in", "register") and (about := request.session.get("about")):
             # They came here because this address has an account already, or has none yet.
             if about[0] == name:
@@ -980,19 +1103,14 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/api/tokens")
     async def new_token(request: Request, user: Member) -> dict[str, str]:
         new_tokens.check(user["id"])
-        name = (await fields(request, Host)).host.strip()
-        host, port = site_of(name if "://" in name else f"https://{name}")
-        try:
-            await resolve(host, port, settings.allow_private)
-        except NotAllowed as error:
-            raise Problem(str(error)) from error
+        host = await allowed_host((await fields(request, Host)).host)
         token = remote.new_token()
         if not await request.app.state.pool.fetchval(
             """INSERT INTO tokens (id, user_id, hash, host) SELECT $1, $2::bigint, $3, $4
                WHERE (SELECT count(*) FROM tokens WHERE user_id = $2::bigint) < $5 RETURNING 1""",
             secrets.token_urlsafe(9), user["id"], remote.digest(token), host, remote.MOST_TOKENS,
         ):  # fmt: skip
-            raise Problem(f"You can have {remote.MOST_TOKENS} tokens. Delete one first.")
+            raise too_many_tokens()
         return {
             "token": token,
             "command": "claude mcp add --transport http bharatready "

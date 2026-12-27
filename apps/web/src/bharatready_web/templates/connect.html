@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% import "icons.html" as icons_ %}
+{% block title %}{{ t("tok_title") }}{% endblock %}
+{% block sign %}>{{ t("tok_title") }}{% endblock %}
+{% block beside %}<p class="lead">{{ t("signed_in_as") }} <strong class="address" translate="no">{{ user["login"] }}</strong></p>{% endblock %}
+{% block main %}
+<div class="desk">
+  <section>
+    <h2>{{ t("con_asks") }}</h2>
+    <p class="asker"><bdi class="address" translate="no">{{ wish.place }}</bdi>{% if wish.name %} <span class="soft">“<bdi translate="no">{{ wish.name }}</bdi>”</span>{% endif %}</p>
+    <p class="note">{{ t("con_local" if wish.local else "con_sure") }}</p>
+    <form data-api="/api/connect" data-ui="{{ ui }}">
+      <input type="hidden" name="request" value="{{ query }}">
+      <label for="host">{{ t("sites_host") }}</label>
+      <div class="field">{{ icons_.icon("site") }}<input id="host" name="host" required maxlength="253" value="{{ host }}" placeholder="example.in" translate="no" autocapitalize="off" spellcheck="false"></div>
+      <div class="choose"><button class="go">{{ t("con_allow") }}</button>
+      <a class="button quiet" href="{{ wish.cancel }}">{{ t("cancel") }}</a></div>
+    </form>
+  </section>
+  <section class="board">
+    <h2>{{ t("con_can") }}</h2>
+    <ul class="reasons">
+      <li>{{ icons_.icon("site") }}<span>{{ t("con_can_1") }}</span></li>
+      <li>{{ icons_.icon("report") }}<span>{{ t("con_can_2") }}</span></li>
+      <li>{{ icons_.icon("lock") }}<span>{{ t("con_cannot") }}</span></li>
+    </ul>
+  </section>
+</div>
+{% endblock %}

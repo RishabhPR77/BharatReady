@@ -1,30 +1,46 @@
-<div class="band yellow" id="claude"><div class="inside">
-  <h2>{{ t("claude_title") }}</h2>
+{# A real conversation, played step by step by app.js: the page, the fix and the scores are the
+   ones from the recording in static/claude.mp4. Nothing in the window can be clicked. #}
+{% import "icons.html" as icons_ %}
+<section class="band way-claude" id="claude"><div class="inside">
+  <div class="tour-head"><h2 id="talk-title">{{ t("claude_title") }}</h2><button type="button" class="play" data-pause="{{ t('pause') }}" data-play="{{ t('play') }}" aria-label="{{ t('play') }}">▶</button></div>
   <p class="lead">{{ t("claude_text") }}</p>
-  <div class="assist">
-    <div class="talk">
-      <div class="says you"><b>{{ t("claude_you") }}</b><p>{{ t("claude_ask") }}</p></div>
-      <div class="says"><b lang="en" translate="no">Claude</b><p>{{ t("claude_found") }}</p>
-        <pre translate="no">.pay:lang(ta) { white-space: normal; line-height: 1.6 }</pre></div>
-      <div class="says"><b lang="en" translate="no">Claude</b><p>{{ t("claude_done") }}</p></div>
+  <div class="tour" id="talk">
+    <div class="window" inert aria-hidden="true">
+      <div class="chrome" translate="no"><i></i><i></i><i></i><span lang="en">Claude Code</span></div>
+      <div class="duo">
+        <div class="shop broken" lang="ta" translate="no">
+          <span class="where" lang="en">localhost:8900/ta/cart</span>
+          <div class="cart">
+            <b class="basket">என் கூடை</b>
+            <div class="item"><i></i><span><b>பருத்தி குர்தா</b>அளவு 1</span><b>₹1,499</b></div>
+            <div class="total"><span>மொத்தம்</span><b>₹1,499</b></div>
+            <span class="pay">பணம் செலுத்தத் தொடரவும்</span>
+          </div>
+          <strong class="score" hidden><span>87</span><small>/100</small></strong>
+        </div>
+        <div class="chat">
+          <pre class="shell" lang="en" translate="no">&gt; <span data-text='claude mcp add bharatready -- uvx "bharatready[mcp]" mcp'></span><b hidden>
+✓ bharatready</b></pre>
+          <div class="says you"><p>{{ t("claude_ask") }}</p></div>
+          <div class="tool first" lang="en" translate="no"><span>bharatready · check_page</span><b>87/100</b></div>
+          <div class="says"><b lang="en" translate="no">Claude</b><p>{{ t("claude_found") }}</p><pre lang="en" translate="no">.pay:lang(ta) { white-space: normal; line-height: 1.6 }</pre></div>
+          <div class="tool second" lang="en" translate="no"><span>bharatready · check_page</span><b>100/100</b></div>
+          <div class="says done"><b lang="en" translate="no">Claude</b><p>{{ t("claude_done") }}</p></div>
+          <div class="write"><span data-text="{{ t('claude_ask') }}"></span><i>↑</i></div>
+        </div>
+      </div>
+      <svg class="hand" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z"/></svg>
     </div>
-    <div class="phone">
-      {% for state, score in (("before", 87), ("after", 100)) %}
-      <div class="{{ state }}"><b>{{ t(state) }}</b><span class="pay" lang="ta" translate="no">பணம் செலுத்தத் தொடரவும்</span><strong translate="no">{{ score }}<small>/100</small></strong></div>
-      {% endfor %}
-      <p>{{ t("claude_real") }}</p>
-    </div>
+    <div class="said">{% for n in range(1, 6) %}<p{% if loop.first %} class="now"{% endif %}><b>{{ t("talk_" ~ n) }}</b> <span>{{ t("talk_" ~ n ~ "_text") }}</span></p>{% endfor %}</div>
+    <div class="line"><div class="shuttle" aria-hidden="true"><i></i><i></i></div>
+    <ol class="stations" aria-labelledby="talk-title">{% for n in range(1, 6) %}<li><button type="button"{% if loop.first %} aria-current="step"{% endif %}><span>{{ t("talk_" ~ n) }}</span></button></li>{% endfor %}</ol></div>
   </div>
-  <figure>
-    <figcaption>{{ t("claude_video") }}</figcaption>
-    <video controls muted playsinline preload="none" width="1920" height="1080" poster="/static/claude.jpg" src="/static/claude.mp4" aria-label="{{ t('claude_video') }}"></video>
-  </figure>
+  <p class="proven">{{ t("claude_real") }} <a href="/static/claude.mp4">{{ t("claude_video") }}</a></p>
   <h3>{{ t("claude_connect") }}</h3>
   <div class="connect">
-    <div class="way"><h4>{{ t("claude_net") }}</h4><p>{{ t("claude_net_text") }}</p>
-      <a class="button dark" href="/{{ ui }}/{{ 'account' if user else 'sign-in' }}">{{ t("claude_net_go") }}</a></div>
+    <div class="way"><h4>{{ t("claude_net") }}</h4><p>{{ icons_.add_connector(t("claude_net_text")) }}</p>
+      <div class="fix"><pre translate="no">{{ base_url }}/mcp</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div></div>
     <div class="way"><h4>{{ t("claude_local") }}</h4><p>{{ t("claude_local_text") }}</p>
       <div class="fix"><pre translate="no">claude mcp add bharatready -- uvx "bharatready[mcp]" mcp</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div></div>
   </div>
-  <p><a class="button" href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/MCP.md">{{ t("claude_guide") }}</a></p>
-</div></div>
+</div></section>

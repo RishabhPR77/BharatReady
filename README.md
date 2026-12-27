@@ -119,9 +119,9 @@ Each rule applies to one language, such as `.button:lang(ta)`, so your original 
 
 ## Use it from an AI assistant
 
-Claude Code, VS Code, Cursor and other assistants can run the checks through the built-in MCP server, and prove their own repairs. For a site that is online, there is nothing to install: make a token on the website and paste one line. For a site you are still building, one line starts the server on your computer. [How to set it up](docs/MCP.md).
+Claude Code, VS Code, Cursor and other assistants can run the checks through the built-in MCP server, and prove their own repairs. For a site that is online, there is nothing to install: add `https://bharatready.vercel.app/mcp` as a connector in Claude and sign in. For a site you are still building, one line starts the server on your computer. [How to set it up](docs/MCP.md).
 
-[![Video: can Claude repair a cut-off Tamil button?](docs/images/claude-video.jpg)](https://bharatready.vercel.app/en/#claude)
+[![Video: can Claude repair a cut-off Tamil button?](docs/images/claude-video.jpg)](https://bharatready.vercel.app/en/guide#claude)
 
 *Click the picture to watch it on the website: Claude finds a cut-off Tamil button in our test shop, repairs it and checks again. The score goes from 87 to 100 (29 seconds, no sound; the waiting is sped up).*
 

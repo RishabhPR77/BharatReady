@@ -61,7 +61,8 @@ BharatReady opens pages from strangers, so each part assumes that a page is host
 | The website is used to reach private machines | All traffic passes a small proxy, which looks up each name once and connects only to that public address |
 | A page gives orders to an AI | The model has no tools, and its answers are checked by code |
 | A page leads an assistant to another site | The MCP server opens only hosts the user allowed, also after a redirect. Over the internet, each token is for one website |
-| A token for an assistant is stolen | It can only start checks of one website and read those. Only a fingerprint is stored, and the owner can delete it at once |
+| A token for an assistant is stolen | It can only start checks of one website and read those. Only a fingerprint is stored, and the owner can delete it at once. After one-click sign-in it lasts an hour, and reusing an old renewal secret ends the connection |
+| Someone tricks a user into connecting a stranger's assistant | The permission page shows the address the answer goes to, not only the name the assistant claims. Codes need PKCE, work once and last five minutes |
 | A repair changes something else | The pull request only adds rules in the form this program writes, to stylesheets that are in the repository. A person merges it |
 | Text in a stranger's pull request adds links or mentions | It is escaped in the comment. GitHub gives the code of a pull request from a fork no write access |
 | A page looks for secrets | The browser is started without this program's keys |

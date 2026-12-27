@@ -25,6 +25,7 @@
     <a href="/{{ ui }}/account"{% if path == "account" %} aria-current="page"{% endif %}>{{ icons_.icon("user") }}<span>{{ t("nav_account") }}</span></a>
     {% else %}
     <a href="/{{ ui }}/demo"{% if path == "demo" %} aria-current="page"{% endif %}>{{ icons_.icon("report") }}<span>{{ t("nav_demo") }}</span></a>
+    <a href="/{{ ui }}/guide"{% if path == "guide" %} aria-current="page"{% endif %}>{{ icons_.icon("chat") }}<span>{{ t("nav_guide") }}</span></a>
     {% endif %}
     {% if not user and can_sign_in %}
     <a href="/{{ ui }}/sign-in"{% if path == "sign-in" %} aria-current="page"{% endif %}>{{ icons_.icon("out") }}<span>{{ t("enter") }}</span></a>
@@ -44,6 +45,7 @@
 <footer><div>
   <span class="brand" translate="no"><img src="/static/icon.svg" alt="" width="40" height="40">{{ signs.get(ui, "BharatReady") }}</span>
   <span class="free">{{ t("free_note") }}</span>
+  <a href="/{{ ui }}/guide">{{ t("feat_title") }}</a>
   <a href="/{{ ui }}/privacy">{{ t("privacy") }}</a>
   <a href="https://github.com/RishabhPR77/BharatReady">{{ t("source_code") }}</a>
 </div></footer>

@@ -1,0 +1,74 @@
+{# How to use BharatReady in each of the four places. app.js shows one at a time; without it, all
+   four are on the page. #}
+{% extends "base.html" %}
+{% import "icons.html" as icons_ %}
+{% set ways = (("web", "site", "feat_web"), ("github", "branch", "feat_git"), ("claude", "chat", "feat_ai"), ("computer", "screen", "claude_local")) %}
+{% block title %}{{ t("feat_title") }}{% endblock %}
+{% block sign %}>{{ t("feat_title") }}{% endblock %}
+{% block beside %}<p class="lead">{{ t("guide_lead") }}</p>{% endblock %}
+{% macro code(text) %}<div class="fix{{ ' whole' if "\n" in text }}"><pre lang="en" translate="no">{{ text }}</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div>{% endmacro %}
+{% macro step(title, text) %}<li><h3>{{ t(title) }}</h3><p translate="no">{{ t(text) }}</p>{{ caller() if caller }}</li>{% endmacro %}
+{% block page %}
+{{ super() }}
+<div id="ways">
+<section class="band way-web" id="web"><div class="inside">
+  <h2>{{ t("feat_web") }}</h2>
+  <ol class="route">
+    {% call step("enter", "account_why") %}{% if not user and can_sign_in %}<p><a class="button" href="/{{ ui }}/{{ 'register' if with_email else 'sign-in' }}">{{ t("register") }}</a></p>{% endif %}{% endcall %}
+    {% call step("how_1", "how_1_text") %}{% if user %}<p><a class="button" href="/{{ ui }}/dashboard">{{ t("check_mine") }}</a></p>{% endif %}{% endcall %}
+    {% call step("how_4", "how_4_text") %}<p><a class="button" href="/{{ ui }}/demo">{{ t("see_example") }}</a></p>{% endcall %}
+    {% call step("ai_title", "feat_web_3") %}{% endcall %}
+  </ol>
+</div></section>
+
+<section class="band way-github" id="github"><div class="inside">
+  <h2>{{ t("feat_git") }}</h2>
+  <ol class="route">
+    {% call step("guide_git_1", "guide_git_1_text") %}<p class="file" lang="en" translate="no">.github/workflows/bharatready.yml</p>
+    {{ code("name: BharatReady
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci && npm run build
+      - run: npm start &
+      - uses: RishabhPR77/BharatReady@v1
+        with:
+          url: http://localhost:3000/{lang}/
+          languages: hi,ta") }}{% endcall %}
+    {% call step("guide_git_2", "guide_git_2_text") %}{% endcall %}
+    {% call step("guide_git_3", "guide_git_3_text") %}{% endcall %}
+    {% call step("guide_git_4", "guide_git_4_text") %}{{ code("  contents: write") }}{{ code('          repair-pull-request: "true"') }}
+    <p>{{ t("guide_git_allow") }}</p><p class="file" lang="en" translate="no">Settings &gt; Actions &gt; General &gt; Allow GitHub Actions to create and approve pull requests</p>{% endcall %}
+  </ol>
+  <p><a href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/ACTION.md#settings" target="_blank" rel="noopener">{{ t("guide_all") }}</a></p>
+</div></section>
+
+{% include "claude.html" %}
+
+<section class="band way-computer" id="computer"><div class="inside">
+  <h2>{{ t("claude_local") }}</h2>
+  <ol class="route">
+    {% call step("guide_own_1", "guide_own_1_text") %}<p class="file" lang="en" translate="no">Windows</p>{{ code("winget install astral-sh.uv") }}<p class="file" lang="en" translate="no">macOS, Linux</p>{{ code("curl -LsSf https://astral.sh/uv/install.sh | sh") }}{% endcall %}
+    {% call step("guide_own_2", "guide_own_2_text") %}{{ code('uvx bharatready check "https://example.in/{lang}/" --langs hi,ta --fix') }}{% endcall %}
+    {% call step("how_4", "guide_own_3_text") %}{% endcall %}
+    {% call step("guide_own_4", "guide_own_4_text") %}{{ code('uvx bharatready check "https://example.in/{lang}/" --langs hi,ta --glossary words.csv') }}{% endcall %}
+  </ol>
+</div></section>
+</div>
+{% endblock %}
+{% block main %}
+<div class="doors" role="navigation" aria-label="{{ t('feat_title') }}">{% for id, icon, title in ways %}
+  <a class="way-{{ id }}" href="#{{ id }}"><b class="number" aria-hidden="true">{{ loop.index }}</b><span>{{ t(title) }}</span>{{ icons_.icon(icon) }}</a>{% endfor %}
+</div>
+{% endblock %}

@@ -3,8 +3,8 @@
 {% import "icons.html" as icons_ %}
 {% set icons = {"breaks": "✕", "warning": "!", "needs_review": "?"} %}
 {% set stations = (("enter", "account_why"), ("how_1", "permission"), ("languages", "how_1_text"), ("how_2", "how_2_text"), ("how_4", "how_4_text"), ("how_3", "how_3_text")) %}
-<div class="band yellow" id="how"><div class="inside">
-<div class="tour-head"><h2 id="tour-title">{{ t("how_title") }}</h2><button type="button" id="tour-button" data-pause="{{ t('pause') }}" data-play="{{ t('play') }}" aria-label="{{ t('play') }}">▶</button></div>
+<div class="band evening" id="how"><div class="inside">
+<div class="tour-head"><h2 id="tour-title">{{ t("how_title") }}</h2><button type="button" class="play" data-pause="{{ t('pause') }}" data-play="{{ t('play') }}" aria-label="{{ t('play') }}">▶</button></div>
 <div class="tour" id="tour">
   <div class="window" inert aria-hidden="true">
     <div class="chrome" translate="no"><i></i><i></i><i></i><span lang="en">bharatready.vercel.app/{{ ui }}/<b id="tour-path">sign-in</b></span></div>
@@ -54,8 +54,8 @@
     </div>
     <svg class="hand" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z"/></svg>
   </div>
-  <div class="said">{% for title, text in stations %}<p{% if loop.first %} class="now"{% endif %}>{{ t(text) }}</p>{% endfor %}</div>
+  <div class="said">{% for title, text in stations %}<p{% if loop.first %} class="now"{% endif %}><b>{{ t(title) }}</b> <span>{{ t(text) }}</span></p>{% endfor %}</div>
   <div class="line"><div class="shuttle" aria-hidden="true"><i></i><i></i></div>
-  <ol class="stations" aria-labelledby="tour-title">{% for title, text in stations %}<li><button type="button"{% if loop.first %} aria-current="step"{% endif %}>{{ t(title) }}</button></li>{% endfor %}</ol></div>
+  <ol class="stations" aria-labelledby="tour-title">{% for title, text in stations %}<li><button type="button"{% if loop.first %} aria-current="step"{% endif %}><span>{{ t(title) }}</span></button></li>{% endfor %}</ol></div>
 </div>
 </div></div>

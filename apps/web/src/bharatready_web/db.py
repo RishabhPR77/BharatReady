@@ -83,6 +83,18 @@ CREATE TABLE IF NOT EXISTS tokens (  -- for AI assistants. See remote.py.
     created_at timestamptz NOT NULL DEFAULT now(),
     used_at timestamptz
 );
+-- Only for assistants that connected with one click. See connect.py.
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS app text;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS client text;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS back text;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS challenge text;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS code text;          -- these three are fingerprints
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS renew text;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS renew_before text;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS renewed_at timestamptz;
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS ends_at timestamptz;  -- of the token, not of renewing
+CREATE UNIQUE INDEX IF NOT EXISTS tokens_by_code ON tokens (code);
+CREATE UNIQUE INDEX IF NOT EXISTS tokens_by_renew ON tokens (renew);
 CREATE TABLE IF NOT EXISTS turns (   -- how long the checks took, also of deleted ones
     id text PRIMARY KEY,
     at timestamptz NOT NULL DEFAULT now(),

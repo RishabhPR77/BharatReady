@@ -1,6 +1,8 @@
 """The hosted version, against a real Postgres database, a real browser and a fake GitHub."""
 
 import asyncio
+import base64
+import hashlib
 import json
 import os
 import re
@@ -13,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 from typing import Any, ClassVar
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 import asyncpg
 import httpx2
@@ -32,6 +34,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from demo_shop.server import serve
 from jinja2 import Environment, PackageLoader, StrictUndefined
 from mcp import Client
+from mcp.client.oauth import BrowserAuth
 from mcp.client.streamable_http import streamable_http_client
 
 SERVER = os.environ.get("TEST_DATABASE_URL", "")
@@ -440,7 +443,16 @@ async def test_the_tab_shows_the_logo(site: Site) -> None:
 
 async def test_public_pages_and_protection(site: Site) -> None:
     client = await site.visitor()
-    for path in ("/en/", "/hi/", "/en/demo", "/hi/demo", "/en/privacy", "/hi/privacy"):
+    for path in (
+        "/en/",
+        "/hi/",
+        "/en/demo",
+        "/hi/demo",
+        "/en/guide",
+        "/hi/guide",
+        "/en/privacy",
+        "/hi/privacy",
+    ):
         answer = await client.get(path)
         assert answer.status_code == 200, path
         assert "default-src 'none'" in answer.headers["content-security-policy"]
@@ -477,7 +489,7 @@ async def test_sign_in(site: Site) -> None:
 
 
 PASSWORD = "नमस्ते Tall mango 7!"
-PLACES = ("dashboard", "demo", "runs", "sites", "privacy")
+PLACES = ("dashboard", "demo", "runs", "sites", "guide", "privacy")
 
 
 async def register(client: httpx2.AsyncClient, email: str, password: str = PASSWORD) -> Any:
@@ -973,6 +985,259 @@ async def test_making_tokens(site: Site) -> None:
     assert not await site.pool.fetchval("SELECT count(*) FROM tokens")
 
 
+# --- Connecting an assistant with one click ------------------------------------------
+
+PROOF = "p" * 43
+CHALLENGE = base64.urlsafe_b64encode(hashlib.sha256(PROOF.encode()).digest()).decode().rstrip("=")
+CLAUDE = "https://claude.ai/api/mcp/auth_callback"
+
+
+async def introduce(client: httpx2.AsyncClient, *addresses: str, name: str = "Claude") -> str:
+    given = {"client_name": name, "redirect_uris": addresses, "scope": "x", "new": 1}
+    answer = await client.post("/oauth/register", json=given, headers={"origin": "https://x.in"})
+    assert answer.status_code == 201, answer.text
+    assert answer.json()["token_endpoint_auth_method"] == "none"
+    return str(answer.json()["client_id"])
+
+
+def wish(client_id: str, **changes: str | None) -> str:
+    given = {
+        "response_type": "code", "client_id": client_id, "redirect_uri": CLAUDE, "state": "s&1",
+        "code_challenge": CHALLENGE, "code_challenge_method": "S256", "resource": f"{BASE}/mcp",
+    } | changes  # fmt: skip
+    return urlencode({k: v for k, v in given.items() if v is not None})
+
+
+async def allowed(me: httpx2.AsyncClient, site: Site, query: str) -> dict[str, str]:
+    """What the assistant gets back after the user has pressed Allow."""
+    host = next(iter(site.app.state.worker.settings.allow_private))
+    given = {"ui": "en", "host": f"http://{host}", "request": query}
+    answer = await me.post("/api/connect", json=given)
+    assert answer.status_code == 200, answer.text
+    return {k: v[0] for k, v in parse_qs(urlsplit(answer.json()["go"]).query).items()}
+
+
+async def exchange(client: httpx2.AsyncClient, **form: str) -> tuple[int, dict[str, Any]]:
+    answer = await client.post("/oauth/token", data=form)
+    assert answer.headers["cache-control"] == "private, no-store"
+    return answer.status_code, answer.json()
+
+
+async def works(client: httpx2.AsyncClient, token: str) -> bool:
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    answer = await client.post("/mcp", json=body, headers={"authorization": f"Bearer {token}"})
+    return answer.status_code != 401
+
+
+@needs_database
+async def test_connecting_with_one_click(site: Site) -> None:
+    out = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=site.app), base_url=BASE)
+    # The refusal leads to the documents, and those lead to everything else.
+    first = await out.post("/mcp", json={})
+    found = re.search(r'resource_metadata="([^"]+)"', first.headers["www-authenticate"])
+    assert first.status_code == 401 and found
+    about = (await out.get(found[1])).json()
+    assert about["resource"] == f"{BASE}/mcp" and about["authorization_servers"] == [BASE]
+    server = (await out.get("/.well-known/oauth-authorization-server")).json()
+    assert server["issuer"] == BASE and server["code_challenge_methods_supported"] == ["S256"]
+
+    client = await introduce(out, CLAUDE)
+    query = wish(client)
+    # A visitor who is not signed in comes back here afterwards.
+    visitor = await site.visitor()
+    go = await visitor.get(f"/oauth/authorize?{query}", headers={"accept-language": "hi-IN,en"})
+    assert go.headers["location"] == "/hi/sign-in"
+    assert "पहले साइन इन करें" in (await visitor.get("/hi/sign-in")).text
+    state = parse_qs(urlsplit((await visitor.get("/login")).headers["location"]).query)["state"][0]
+    await visitor.get(f"/auth/callback?code=7&state={state}")
+    assert (await visitor.get("/hi/")).headers["location"] == "/hi/connect"
+    text = (await visitor.get("/en/connect")).text
+    assert ">claude.ai<" in text and "started this yourself" in text
+    assert "error=access_denied&amp;state=s%261&amp;iss=http" in text
+
+    back = await allowed(visitor, site, query)
+    assert back["state"] == "s&1" and back["iss"] == BASE
+    assert (await visitor.get("/hi/")).headers["location"] == "/hi/dashboard"
+    assert "Not used yet" not in (await visitor.get("/en/account")).text  # It has no token yet.
+    form = {"client_id": client, "resource": f"{BASE}/mcp"}
+    code = {"grant_type": "authorization_code", "code": back["code"], "redirect_uri": CLAUDE}
+    status, made = await exchange(out, **form, **code, code_verifier=PROOF)
+    assert status == 200 and made["token_type"] == "Bearer" and made["expires_in"] == 3600
+    assert await works(out, made["access_token"])
+    kept = str(await site.pool.fetch("SELECT * FROM tokens"))
+    for secret in (made["access_token"], made["refresh_token"], back["code"]):
+        assert secret not in kept
+    assert "Claude" in (await visitor.get("/en/account")).text
+
+    # After an hour the token ends. The assistant renews it by itself.
+    await site.pool.execute("UPDATE tokens SET ends_at = now()")
+    assert not await works(out, made["access_token"])
+    renewing = form | {"grant_type": "refresh_token"}
+    status, new = await exchange(out, **renewing, refresh_token=made["refresh_token"])
+    assert status == 200 and await works(out, new["access_token"])
+    # Two parts of the assistant may renew at once. Later, the old secret must be a stolen one.
+    assert (await exchange(out, **renewing, refresh_token=made["refresh_token"]))[0] == 400
+    assert await works(out, new["access_token"])
+    await site.pool.execute("UPDATE tokens SET renewed_at = now() - interval '2 minutes'")
+    status, told = await exchange(out, **renewing, refresh_token=made["refresh_token"])
+    assert (status, told["error"]) == (400, "invalid_grant")
+    assert not await works(out, new["access_token"])
+
+
+@needs_database
+async def test_attacks_on_connecting(site: Site) -> None:
+    out = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=site.app), base_url=BASE)
+    me = await site.visitor(7)
+    for bad in (
+        "http://evil.in/", "javascript:alert(1)", "javascript://claude.ai/%0aalert(1)",
+        "data:text/html,x", "https://claude.ai@evil.in/", "https://claude.ai\\@evil.in/",
+        "https://a.in/#x", "https:///x", "https://a.in:99999/", "https://a.in/\nx", "https://ａ.in/",
+        "http://localhost.evil.in/", "", "x" * 400,
+    ):  # fmt: skip
+        answer = await out.post("/oauth/register", json={"redirect_uris": [CLAUDE, bad]})
+        assert answer.status_code == 400, bad
+        assert answer.json()["error"] == "invalid_redirect_uri"
+    for data in ("", "[]", "{}", '"x"', "[" * 9000, '{"redirect_uris": "https://a.in/"}',
+                 '{"redirect_uris": ["https://a.in/"], "client_name": 5}'):  # fmt: skip
+        assert (await out.post("/oauth/register", content=data)).status_code == 400, data[:40]
+    assert (await out.post("/oauth/register", content="x" * 30_000)).status_code == 413
+
+    client = await introduce(out, CLAUDE)
+    # Without a proven address nobody is sent anywhere.
+    for query in (
+        "", wish("made-up"), wish(client[:-2] + "xx"), wish(client, redirect_uri="https://evil.in/"),
+        wish(client, redirect_uri=f"{CLAUDE}/x"), wish(client, redirect_uri=f"{CLAUDE}?x=1"),
+        wish(client) + "&redirect_uri=https://evil.in/", wish(client, state="x" * 2200),
+    ):  # fmt: skip
+        answer = await me.get(f"/oauth/authorize?{query}")
+        assert answer.status_code == 400 and "location" not in answer.headers, query
+        given = {"ui": "en", "host": "a.in", "request": query}
+        assert (await me.post("/api/connect", json=given)).status_code in (400, 422)
+    for changes, error in (
+        ({"code_challenge": None}, "invalid_request"),
+        ({"code_challenge_method": "plain"}, "invalid_request"),
+        ({"response_type": "token"}, "unsupported_response_type"),
+        ({"resource": "https://other.in/mcp"}, "invalid_target"),
+    ):
+        answer = await me.get(f"/oauth/authorize?{wish(client, **changes)}")
+        assert answer.headers["location"].startswith(f"{CLAUDE}?error={error}&state=s%261")
+        given = {"ui": "en", "host": "a.in", "request": wish(client, **changes)}
+        assert (await me.post("/api/connect", json=given)).status_code == 400
+
+    # The name is only a claim, and it cannot bring its own HTML.
+    loud = await introduce(out, "http://localhost/callback", name="<b>Claude</b>\n" + "y" * 99)
+    local = wish(loud, redirect_uri="http://localhost:3118/callback")
+    assert (await me.get(f"/oauth/authorize?{local}")).status_code == 302
+    text = (await me.get("/en/connect")).text
+    assert "&lt;b&gt;Claude" in text and "<b>Claude" not in text and "own computer" in text
+    for other in ("http://127.0.0.1:3118/callback", "http://localhost:3118/x"):
+        wrong = wish(loud, redirect_uri=other)
+        assert (await me.get(f"/oauth/authorize?{wrong}")).status_code == 400
+    # Only the signed-in user, on this website, can allow it.
+    query = wish(client)
+    given = {"ui": "en", "host": "a.in", "request": query}
+    assert (await (await site.visitor()).post("/api/connect", json=given)).status_code == 401
+    evil = {"origin": "https://evil.in"}
+    assert (await me.post("/api/connect", json=given, headers=evil)).status_code == 403
+    inside = given | {"host": "169.254.169.254"}
+    assert (await me.post("/api/connect", json=inside)).status_code == 400
+    assert not await site.pool.fetchval("SELECT count(*) FROM tokens")
+
+    # A code works once, for the assistant that asked, with its secret, and for five minutes.
+    other = await introduce(out, CLAUDE, name="Other")
+    right = {
+        "grant_type": "authorization_code", "client_id": client, "code_verifier": PROOF,
+        "redirect_uri": CLAUDE,
+    }  # fmt: skip
+    for changes in (
+        {"code_verifier": "q" * 43}, {"code_verifier": ""}, {"client_id": other},
+        {"redirect_uri": "https://evil.in/"},
+    ):  # fmt: skip
+        code = (await allowed(me, site, query))["code"]
+        status, told = await exchange(out, **right | {"code": code} | changes)
+        assert (status, told["error"]) == (400, "invalid_grant"), changes
+        # Whoever got it wrong also ended it.
+        assert (await exchange(out, **right, code=code))[0] == 400
+    late = (await allowed(me, site, query))["code"]
+    await site.pool.execute("UPDATE tokens SET created_at = now() - interval '6 minutes'")
+    assert (await exchange(out, **right, code=late))[0] == 400
+    code = (await allowed(me, site, query))["code"]
+    status, made = await exchange(out, **right, code=code)
+    assert status == 200
+    renewing = {"grant_type": "refresh_token", "refresh_token": made["refresh_token"]}
+    assert (await exchange(out, **renewing, client_id=other))[0] == 400
+    assert (await exchange(out, **renewing, client_id=client, resource="https://b.in"))[0] == 400
+    # The two kinds of token cannot be swapped.
+    assert not await works(out, made["refresh_token"])
+    swapped = renewing | {"refresh_token": made["access_token"]}
+    assert (await exchange(out, **swapped, client_id=client))[0] == 400
+    assert await works(out, made["access_token"])
+    # A code that comes a second time was copied, so the connection ends.
+    assert (await exchange(out, **right, code=code))[0] == 400
+    assert not await works(out, made["access_token"])
+    for content in (b"grant_type=x", b"", b"\xff", b"grant_type=a&grant_type=b"):
+        answer = await out.post("/oauth/token", content=content)
+        assert answer.status_code == 400 and answer.json()["error"]
+
+    # Its owner can end it at once, and connections count like tokens.
+    made = (await exchange(out, **right, code=(await allowed(me, site, query))["code"]))[1]
+    row = await site.pool.fetchval("SELECT id FROM tokens")
+    await me.post(f"/api/tokens/{row}/delete")
+    assert not await works(out, made["access_token"])
+    renewing["refresh_token"] = made["refresh_token"]
+    assert (await exchange(out, **renewing, client_id=client))[0] == 400
+    await site.pool.executemany(
+        "INSERT INTO tokens (id, user_id, hash, host) VALUES ($1, 7, $1, 'a.in')",
+        [(str(n),) for n in range(10)],
+    )
+    host = next(iter(site.app.state.worker.settings.allow_private))
+    given = {"ui": "en", "host": f"http://{host}", "request": query}
+    answer = await me.post("/api/connect", json=given)
+    assert answer.status_code == 400 and "10 tokens" in answer.json()["error"]
+
+
+@needs_database
+async def test_connecting_in_its_own_website(running: str, shop: ThreadingHTTPServer) -> None:
+    """The library that assistants use, a real browser, and somebody who has no account yet."""
+    name = f"127.0.0.1:{shop.server_port}"
+    problems: list[str] = []
+    async with launch() as browser:
+        page = await browser.new_page(viewport={"width": 360, "height": 800})
+        page.on("console", lambda m: problems.append(m.text) if m.type == "error" else None)
+
+        async def person(url: str) -> None:
+            await page.goto(url)
+            await page.get_by_text("Then you can connect your assistant").wait_for()
+            await page.get_by_role("link", name="Create an account").last.click()
+            await page.get_by_label("Email address").fill("ravi@example.in")
+            await page.get_by_label("Password", exact=True).fill(PASSWORD)
+            await page.get_by_label("Type the password again").fill(PASSWORD)
+            await page.get_by_role("button", name="Create an account").click()
+            await page.wait_for_url("**/en/confirm")
+            await page.keyboard.type(last_code("ravi@example.in"))
+            await page.get_by_role("button", name="Confirm my email").click()
+            await page.get_by_text("“Test assistant”").wait_for()
+            await page.get_by_label("Website name").fill(f"http://{name}")
+            await page.get_by_role("button", name="Allow").click()
+
+        people: list[asyncio.Task[None]] = []
+
+        async def open_url(url: str) -> None:
+            people.append(asyncio.create_task(person(url)))
+
+        auth = BrowserAuth("Test assistant", open_url=open_url)
+        async with (
+            httpx2.AsyncClient(auth=auth, timeout=90) as outside,
+            Client(streamable_http_client(f"{running}/mcp", http_client=outside)) as assistant,
+        ):
+            result = await assistant.call_tool("check_page", {"url": f"http://{name}/{{lang}}/"})
+            assert not result.is_error, result
+        await asyncio.gather(*people)
+        await page.goto(f"{running}/en/account")
+        await page.locator(".tokens li", has_text="Test assistant").wait_for()
+    assert not [p for p in problems if "favicon" not in p]
+
+
 @needs_database
 async def test_confirming_a_site(site: Site, settings: Settings) -> None:
     text = ["wrong"]
@@ -1452,7 +1717,6 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
         await context.clear_cookies()
         await page.goto(f"{running}/ta/")
         await page.locator('.pitch a[href="#how"]').click()
-        assert await page.locator("#claude .copy").count() == 1
         # The page's own rules must allow the video, and the server must be able to send a part of it.
         part = await context.request.get(
             f"{running}/static/claude.mp4", headers={"range": "bytes=0-99"}
@@ -1463,15 +1727,34 @@ async def test_using_the_website(running: str, shop: ThreadingHTTPServer, fake_a
             in (await context.request.get(f"{running}/en/")).headers["content-security-policy"]
         )
         await page.locator("#tour.moving").wait_for()
-        stations = page.locator(".stations button")
+        stations = page.locator("#tour .stations button")
         await stations.nth(4).click()
         await page.locator(".scene.now .grid").wait_for()
         await stations.nth(2).click()
         assert await page.locator("#tour-url").inner_text() == "https://demo-shop.example/{lang}/"
-        await page.locator(".stations li:nth-child(4) [aria-current]").wait_for()
+        await page.locator("#tour .stations li:nth-child(4) [aria-current]").wait_for()
         assert await page.locator(".scene.now .ride").count() == 1
-        await page.locator("#tour-button").click()
+        await page.locator("#how .play").click()
         assert await page.locator("#tour.moving").count() == 0
+        # The guide opens at the way that was chosen, and shows only that one.
+        assert await page.locator("#features .platforms > li > a").count() == 4
+        await page.locator('#features a[href$="#claude"]').click()
+        await page.wait_for_url("**/ta/guide#claude")
+        assert await page.locator("#ways > :visible").count() == 1
+        assert await page.locator("#claude .copy").count() == 2
+        # The conversation with Claude: the button is cut off until the fix is in.
+        talk = page.locator("#talk .stations button")
+        await talk.nth(2).click()
+        await page.locator("#talk .shop.broken.found").wait_for()
+        assert await page.locator("#talk .score").inner_text() == "87/100"
+        await talk.nth(4).click()
+        await page.locator("#talk .shop.good").wait_for()
+        assert await page.locator("#talk .score").inner_text() == "100/100"
+        assert await page.locator("#talk .shop.broken").count() == 0
+        for way in ("web", "github", "computer"):
+            await page.locator(f'.doors a[href="#{way}"]').click()
+            await page.locator(f"#{way} .route").wait_for()
+            assert await page.locator("#ways > :visible").count() == 1
 
         await page.goto(f"{running}/hi/demo")
         # The way back stays on the screen, also at the end of the long example.

@@ -114,20 +114,15 @@ if (sign && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
   step();
 }
 
-// The demo on the start page. Every step first puts its page into the right state, so that
+// The demos on the start page. Every step first puts its window into the right state, so that
 // a visitor can jump to any station. A newer jump or a pause ends the older one.
-const tour = $("tour");
-if (tour) {
+function demo(root, build) {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const all = (what) => [...tour.querySelectorAll(what)];
-  const one = (what) => tour.querySelector(what);
-  const [view, hand, button, url] = [one(".view"), one(".hand"), $("tour-button"), $("tour-url")];
-  const scenes = all(".scene");
+  const all = (what) => [...root.querySelectorAll(what)];
+  const one = (what) => root.querySelector(what);
+  const hand = one(".hand");
+  const button = root.closest(".band").querySelector(".play");
   const stations = all(".stations button");
-  const slider = one(".compare input");
-  const ride = $("tour-ride");
-  const boxes = all(".choices input");
-  const wanted = all(".chosen b");
   let turn = 0;
   let at = 0;
   let playing = !still;
@@ -137,6 +132,85 @@ if (tour) {
     if (!still) await new Promise((done) => setTimeout(done, time));
     if (mine !== turn) throw turn;
   };
+  // Letter by letter as people see letters: a Hindi vowel sign stays with its consonant.
+  const letters = (text) =>
+    Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((part) => part.segment) : [...text];
+  const type = async (into, text, time, mine) => {
+    into.textContent = still ? text : "";
+    if (still) return;
+    into.classList.add("typing");
+    for (const letter of letters(text)) {
+      into.textContent += letter;
+      into.scrollLeft = into.scrollWidth;
+      await wait(time, mine);
+    }
+    into.classList.remove("typing");
+  };
+  const press = async (target, mine) => {
+    hand.classList.add("press");
+    target.classList.add("hit");
+    await wait(260, mine);
+    hand.classList.remove("press");
+    await wait(260, mine);
+    target.classList.remove("hit");
+  };
+  const { start, steps } = build({ still, all, one, hand, wait, type, press });
+  const go = async (n) => {
+    const mine = ++turn;
+    for (const old of all(".hit, .press, .typing")) old.classList.remove("hit", "press", "drag", "typing");
+    at = n;
+    stations.forEach((station, m) => {
+      if (m === n) station.setAttribute("aria-current", "step");
+      else station.removeAttribute("aria-current");
+      station.classList.toggle("past", m < n);
+      all(".said p")[m].classList.toggle("now", m === n);
+    });
+    root.style.setProperty("--at", n);
+    try {
+      await steps[n](mine);
+    } catch (reason) {
+      if (typeof reason === "number") return;
+      throw reason;
+    }
+    if (!still) go((n + 1) % steps.length);
+  };
+  const run = () => {
+    const on = playing && visible && !still;
+    if (on === root.classList.contains("moving")) return;
+    root.classList.toggle("moving", on);
+    if (on) go(at);
+    else turn++;
+  };
+  const play = (on) => {
+    playing = on;
+    button.textContent = on ? "❚❚" : "▶";
+    button.setAttribute("aria-label", button.dataset[on ? "pause" : "play"]);
+    run();
+  };
+  stations.forEach((station, n) => {
+    station.addEventListener("click", () => {
+      go(n);
+      play(true);
+    });
+  });
+  button.hidden = still;
+  button.addEventListener("click", () => play(!playing));
+  new IntersectionObserver(([entry]) => {
+    visible = entry.isIntersecting;
+    run();
+  }, { threshold: 0.2 }).observe(one(".window"));
+  play(playing);
+  if (still) go(0);
+  else start();
+}
+
+// How it works: the real pages of this website.
+if ($("tour")) demo($("tour"), ({ still, all, one, hand, wait, type, press }) => {
+  const [view, url, ride] = [one(".view"), $("tour-url"), $("tour-ride")];
+  const scenes = all(".scene");
+  const slider = one(".compare input");
+  const boxes = all(".choices input");
+  const wanted = all(".chosen b");
   // Scrolls the page in the window like a visitor, and returns where the target then is.
   const reach = (target, x = 0.5, y = 0.6) => {
     const scene = target.closest(".scene");
@@ -154,12 +228,7 @@ if (tour) {
   };
   const click = async (target, mine) => {
     await move(target, mine);
-    hand.classList.add("press");
-    target.classList.add("hit");
-    await wait(260, mine);
-    hand.classList.remove("press");
-    await wait(260, mine);
-    target.classList.remove("hit");
+    await press(target, mine);
   };
   const show = (n) => {
     scenes.forEach((scene, m) => scene.classList.toggle("now", m === n));
@@ -191,16 +260,11 @@ if (tour) {
     async (mine) => {
       show(1);
       for (const name of wanted) choose(name.lang, false);
-      url.textContent = still ? url.dataset.text : "";
-      if (still) return;
-      await click(url.parentElement, mine);
-      url.classList.add("typing");
-      for (const letter of url.dataset.text) {
-        url.textContent += letter;
-        url.scrollLeft = url.scrollWidth;
-        await wait(55, mine);
+      if (!still) {
+        url.textContent = "";
+        await click(url.parentElement, mine);
       }
-      url.classList.remove("typing");
+      await type(url, url.dataset.text, 55, mine);
       await wait(700, mine);
     },
     async (mine) => {
@@ -247,53 +311,107 @@ if (tour) {
       await wait(1500, mine);
     },
   ];
-  const go = async (n) => {
-    const mine = ++turn;
-    for (const old of all(".hit, .press, .typing")) old.classList.remove("hit", "press", "drag", "typing");
-    at = n;
-    stations.forEach((station, m) => {
-      if (m === n) station.setAttribute("aria-current", "step");
-      else station.removeAttribute("aria-current");
-      all(".said p")[m].classList.toggle("now", m === n);
+  return { start: () => show(0), steps };
+});
+
+// The guide: one way at a time. The address says which, so that it can be shared.
+if ($("ways")) {
+  const ways = [...$("ways").children];
+  const doors = [...document.querySelectorAll(".doors a")];
+  const open = () => {
+    const wanted = Math.max(0, ways.findIndex((way) => `#${way.id}` === location.hash));
+    ways.forEach((way, n) => (way.hidden = n !== wanted));
+    doors.forEach((door, n) => {
+      if (n === wanted) door.setAttribute("aria-current", "true");
+      else door.removeAttribute("aria-current");
     });
-    tour.style.setProperty("--at", n);
-    try {
-      await steps[n](mine);
-    } catch (reason) {
-      if (typeof reason === "number") return;
-      throw reason;
-    }
-    if (!still) go((n + 1) % steps.length);
+    for (const link of document.querySelectorAll(".tongues a")) link.hash = location.hash;
+    if (location.hash) doors[0].parentElement.scrollIntoView();
   };
-  const run = () => {
-    const on = playing && visible && !still;
-    if (on === tour.classList.contains("moving")) return;
-    tour.classList.toggle("moving", on);
-    if (on) go(at);
-    else turn++;
-  };
-  const press = (on) => {
-    playing = on;
-    button.textContent = on ? "❚❚" : "▶";
-    button.setAttribute("aria-label", button.dataset[on ? "pause" : "play"]);
-    run();
-  };
-  stations.forEach((station, n) => {
-    station.addEventListener("click", () => {
-      go(n);
-      press(true);
-    });
-  });
-  button.hidden = still;
-  button.addEventListener("click", () => press(!playing));
-  new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    run();
-  }, { threshold: 0.2 }).observe(one(".window"));
-  press(playing);
-  if (still) go(0);
-  else show(0);
+  addEventListener("hashchange", open);
+  open();
 }
+
+// Claude repairs a page: a conversation next to the page it is about.
+if ($("talk")) demo($("talk"), ({ still, all, one, hand, wait, type, press }) => {
+  const [shop, shell, write, score] = [one(".shop"), one(".shell"), one(".write"), one(".score")];
+  const [line, wish] = [shell.querySelector("span"), write.querySelector("span")];
+  const [first, second] = all(".tool");
+  const [asked, found, done] = all(".says");
+  const points = (value) => {
+    score.hidden = !value;
+    score.querySelector("span").textContent = value;
+    score.classList.toggle("full", value === 100);
+  };
+  // The state after the first n parts of the conversation.
+  const parts = [asked, first, found, second, done];
+  const show = (n) => {
+    shell.hidden = n > 0;
+    write.hidden = n === 0;
+    wish.textContent = "";
+    parts.forEach((part, m) => (part.hidden = m >= n - 1));
+    for (const tool of [first, second]) tool.classList.remove("busy");
+    shop.classList.remove("look");
+    shop.classList.toggle("broken", n < 4);
+    shop.classList.toggle("found", n === 3);
+    shop.classList.toggle("good", n === 6);
+    points(n < 3 ? 0 : n < 6 ? 87 : 100);
+    hand.style.opacity = n === 1 ? "" : "0"; // It only sends the message.
+  };
+  const check = async (tool, mine) => {
+    tool.hidden = false;
+    if (still) return;
+    tool.classList.add("busy");
+    shop.classList.add("look");
+    await wait(2200, mine);
+    tool.classList.remove("busy");
+    shop.classList.remove("look");
+  };
+  const steps = [
+    async (mine) => {
+      show(0);
+      const ready = shell.querySelector("b");
+      ready.hidden = !still;
+      await wait(500, mine);
+      await type(line, line.dataset.text, 45, mine);
+      await wait(400, mine);
+      ready.hidden = false;
+      await wait(1600, mine);
+    },
+    async (mine) => {
+      show(1);
+      await wait(500, mine);
+      await type(wish, wish.dataset.text, 45, mine);
+      const send = write.querySelector("i");
+      const [box, frame] = [send.getBoundingClientRect(), one(".window").getBoundingClientRect()];
+      hand.style.translate = `${box.left - frame.left + box.width / 2}px ${box.top - frame.top + box.height / 2}px`;
+      await wait(900, mine);
+      await press(send, mine);
+      show(2);
+      await wait(900, mine);
+    },
+    async (mine) => {
+      show(2);
+      await check(first, mine);
+      show(3);
+      await wait(2600, mine);
+    },
+    async (mine) => {
+      show(3);
+      found.hidden = false;
+      await wait(2400, mine);
+      show(4);
+      await wait(2200, mine);
+    },
+    async (mine) => {
+      show(4);
+      await check(second, mine);
+      show(6);
+      await wait(4200, mine);
+    },
+  ];
+  return { start: () => show(0), steps };
+});
 
 const watcher = new IntersectionObserver((entries) => {
   for (const entry of entries) {

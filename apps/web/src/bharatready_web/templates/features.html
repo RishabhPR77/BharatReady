@@ -1,0 +1,15 @@
+{# Everything BharatReady can do, by the place where people use it. The steps are in guide.html. #}
+<div class="band cream" id="features"><div class="inside">
+  <h2>{{ t("feat_title") }}</h2>
+  <ol class="platforms">
+    {% for key, icon, title, id in (
+      ("web", "site", "feat_web", "web"), ("git", "branch", "feat_git", "github"),
+      ("ai", "chat", "feat_ai", "claude"), ("own", "screen", "claude_local", "computer")) %}
+    <li class="way-{{ id }}">
+      <div class="board-head"><b class="number" aria-hidden="true">{{ loop.index }}</b><h3>{{ t(title) }}</h3>{{ icons_.icon(icon) }}</div>
+      <ul>{% for n in (1, 2, 3) %}<li>{{ t("feat_" ~ key ~ "_" ~ n) }}</li>{% endfor %}</ul>
+      <a class="button" href="/{{ ui }}/guide#{{ id }}">{{ t("feat_go") }}</a>
+    </li>
+    {% endfor %}
+  </ol>
+</div></div>

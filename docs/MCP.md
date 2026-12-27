@@ -13,15 +13,25 @@ There are two ways to connect. Both give the assistant `check_page` and `explain
 
 ## Over the internet
 
-1. Sign in at [bharatready.vercel.app](https://bharatready.vercel.app/en/sign-in) and open **My account**.
-2. Under **Connect an AI assistant**, write the name of your website and choose **Make a token**.
-3. Paste the line you get into your terminal. For Claude Code it looks like this:
+**In the Claude app** (web, desktop or phone):
+
+1. Open [Connectors](https://claude.ai/customize/connectors) and choose **Add custom connector**.
+2. Paste `https://bharatready.vercel.app/mcp`.
+3. Sign in to BharatReady, write the name of your website and choose **Allow**.
+
+**In Claude Code**, add it and then choose it under `/mcp` to sign in:
 
 ```
-claude mcp add --transport http bharatready https://bharatready.vercel.app/mcp --header "Authorization: Bearer br_..."
+claude mcp add --transport http bharatready https://bharatready.vercel.app/mcp
 ```
 
-Other editors need the same address and header:
+Then ask, for example: *"Check https://example.in/{lang}/ in Hindi and Tamil. What should I repair first?"*
+
+Other assistants that can sign in to an MCP server need only the same address.
+
+### With a token instead
+
+For a program that cannot sign in, open **My account** on the website, write the name of your website under **Connect an AI assistant** and choose **Make a token**. The program has to send it as a header:
 
 ```json
 {
@@ -35,14 +45,13 @@ Other editors need the same address and header:
 }
 ```
 
-Then ask, for example: *"Check https://example.in/{lang}/ in Hindi and Tamil. What should I repair first?"*
-
-The assistant needs to be able to send a header. The apps at claude.ai connect with OAuth instead, which is not supported yet.
+### What an assistant may do
 
 - **A token is like a password.** Do not commit it. The website shows it once and keeps only a fingerprint of it.
-- **It works for one website.** A page could try to trick the assistant into opening another address, for example to carry a secret away. The server refuses that, and also stops if the page itself leads elsewhere.
+- **A connection or a token works for one website.** A page could try to trick the assistant into opening another address, for example to carry a secret away. The server refuses that, and also stops if the page itself leads elsewhere.
 - **It cannot do more than check.** It cannot open reports of your other websites or change your account.
-- **It ends** when you delete it, when you choose a new password, or after 90 days without use.
+- **It ends** when you delete it under **My account**, when you choose a new password, or after 90 days without use.
+- **After signing in, the assistant gets a token that lasts one hour** and renews it by itself. If an old renewal secret is used again later, the connection ends, because somebody may have copied it.
 
 ## On your own computer
 

@@ -17,6 +17,7 @@
 {% block main %}
 <div class="desk">
   <section>
+  {% if note %}<p class="note" role="status">{{ t(note) }}</p>{% endif %}
   {% if path in ("sign-in", "register") and (with_google or with_github) %}
     {% if with_google %}<a class="button google" href="/login/google?ui={{ ui }}">{{ icons_.google() }}<span>{{ t("google") }}</span></a>{% endif %}
     {% if with_github %}
@@ -25,7 +26,6 @@
     {% if with_email %}<p class="or"><span>{{ t("or") }}</span></p>{% endif %}
   {% endif %}
   {% if with_email %}
-  {% if note %}<p class="note" role="status">{{ t(note) }}</p>{% endif %}
   <form data-api="/api/{{ path }}" data-ui="{{ ui }}">
   {% if path == "change" %}<input type="hidden" name="key" id="key">{% endif %}
   {% if path in ("sign-in", "register", "forgot") %}

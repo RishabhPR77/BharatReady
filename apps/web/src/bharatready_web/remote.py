@@ -74,7 +74,9 @@ async def holder(pool: Any, header: str) -> Assistant | None:
     if kind.lower() != "bearer" or not _TOKEN.fullmatch(token):
         return None
     row = await pool.fetchrow(
-        "UPDATE tokens SET used_at = now() WHERE hash = $1 RETURNING user_id, host", digest(token)
+        """UPDATE tokens SET used_at = now()
+           WHERE hash = $1 AND (ends_at IS NULL OR ends_at > now()) RETURNING user_id, host""",
+        digest(token),
     )
     return Assistant(row["user_id"], row["host"]) if row else None
 
@@ -121,11 +123,15 @@ class Remote:
             await task
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        who = await holder(self.pool, Request(scope).headers.get("authorization", ""))
+        shown = Request(scope).headers.get("authorization", "")
+        who = await holder(self.pool, shown)
         if not who:
+            # The address tells an assistant how its user can connect it. See connect.py.
+            how = f'resource_metadata="{self.base_url}/.well-known/oauth-protected-resource/mcp"'
+            wrong = 'error="invalid_token", ' if shown else ""
             answer = JSONResponse(
                 {"error": f"This needs a token. Make one at {self.base_url}/en/account"}, 401,
-                {"WWW-Authenticate": "Bearer"},
+                {"WWW-Authenticate": f"Bearer {wrong}{how}"},
             )  # fmt: skip
             return await answer(scope, receive, send)
         self.allow(who.user)
@@ -179,7 +185,10 @@ class Remote:
                 await go_on(check_id)
             return self._answer(await self._run(who, check_id))
 
-        @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True))
+        @server.tool(
+            title="Check a page",
+            annotations=ToolAnnotations(read_only_hint=True, open_world_hint=True),
+        )
         async def check_page(
             url: Annotated[
                 str,
@@ -206,14 +215,14 @@ class Remote:
             who = await self._who(ctx)
             return await advance(who, await begin(who, url, languages, max_pages))
 
-        @server.tool(annotations=looks_only)
+        @server.tool(title="Get a check", annotations=looks_only)
         async def get_check(
             check_id: Annotated[str, Field(max_length=40)], ctx: Context[Any]
         ) -> Check:
             """Go on with a check that was still running, and return its result."""
             return await advance(await self._who(ctx), check_id)
 
-        @server.tool(annotations=looks_only, structured_output=False)
+        @server.tool(title="Explain a problem", annotations=looks_only, structured_output=False)
         async def explain_issue(
             check_id: Annotated[str, Field(max_length=40)],
             issue_id: Annotated[

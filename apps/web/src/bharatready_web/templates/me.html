@@ -8,7 +8,9 @@
 <div class="desk pair">
   <section class="wide" id="assistants">
     <h2>{{ t("tok_title") }}</h2>
-    <p>{{ t("tok_text") }}</p>
+    <p>{{ icons_.add_connector(t("con_address")) }}</p>
+    <div class="fix"><pre translate="no">{{ base_url }}/mcp</pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div>
+    <p>{{ t("con_else") }}</p>
     <form id="new-token">
       <label for="token-host">{{ t("sites_host") }}</label>
       <div class="make"><div class="field">{{ icons_.icon("site") }}<input id="token-host" name="host" required maxlength="253" placeholder="example.in" translate="no" autocapitalize="off" spellcheck="false"></div>
@@ -19,10 +21,10 @@
       <div class="fix"><pre translate="no"></pre><button type="button" class="copy" data-copied="{{ t('copied') }}">{{ t("claude_copy") }}</button></div>
     </div>
     {% if tokens %}<ul class="tokens">{% for k in tokens %}
-      <li><strong class="address" translate="no">{{ k["host"] }}</strong><span class="soft">{% if k["used_at"] %}{{ t("tok_used") }}: <time datetime="{{ k['used_at'].isoformat() }}" translate="no">{{ k["used_at"]|india }}</time>{% else %}{{ t("tok_unused") }}{% endif %}</span>
+      <li><strong class="address" translate="no">{{ k["host"] }}</strong>{% if k["app"] %}<bdi translate="no">{{ k["app"] }}</bdi>{% endif %}<span class="soft">{% if k["used_at"] %}{{ t("tok_used") }}: <time datetime="{{ k['used_at'].isoformat() }}" translate="no">{{ k["used_at"]|india }}</time>{% else %}{{ t("tok_unused") }}{% endif %}</span>
         <button class="danger" data-post="/api/tokens/{{ k['id'] }}/delete" data-sure="{{ t('tok_sure') }}">{{ t("tok_delete") }}</button></li>
     {% endfor %}</ul>{% endif %}
-    <p><a href="https://github.com/RishabhPR77/BharatReady/blob/main/docs/MCP.md">{{ t("claude_guide") }}</a></p>
+    <p><a href="/{{ ui }}/guide#claude">{{ t("claude_guide") }}</a></p>
   </section>
   <section>
     <h2>{{ t("change_title") }}</h2>
