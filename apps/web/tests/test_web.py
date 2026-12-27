@@ -463,7 +463,7 @@ async def test_public_pages_and_protection(site: Site) -> None:
         "location"
     ] == "/hi/"
     assert (await client.get("/health")).json() == {"status": "ok"}
-    for path in ("/xx/", "/en/nothing", "/en/runs/none", "/demo/images/..%2Fhistory.json"):
+    for path in ("/xx/", "/en/nothing", "/en/runs/a.b", "/demo/images/..%2Fhistory.json"):
         assert (await client.get(path)).status_code == 404, path
     # Signed out: no list, and no changes.
     assert (await client.get("/en/runs")).status_code == 302
@@ -800,6 +800,18 @@ async def test_people_see_only_their_own_runs(site: Site) -> None:
     paths = [f"/en/runs/{run_id}", f"/api/runs/{run_id}", f"/runs/{run_id}/images/a.png"]
     for path in paths:
         assert (await other.get(path)).status_code == 404
+    # Signed out: the way leads through sign-in to the report. A made-up address gets the same
+    # answer, and pictures and data stay closed.
+    visitor = await site.visitor()
+    for path in ("/en/runs/none", paths[0]):
+        answer = await visitor.get(path)
+        assert (answer.status_code, answer.headers["location"]) == (302, "/en/sign-in"), path
+    for path in paths[1:]:
+        assert (await visitor.get(path)).status_code == 404
+    state = parse_qs(urlsplit((await visitor.get("/login")).headers["location"]).query)["state"][0]
+    await visitor.get(f"/auth/callback?code=7&state={state}")
+    assert (await visitor.get("/en/")).headers["location"] == paths[0]
+    assert (await visitor.get("/en/")).headers["location"] == "/en/dashboard"  # Only once.
     for action, body in (("share", {"public": True}), ("delete", {})):
         assert (await other.post(f"/api/runs/{run_id}/{action}", json=body)).status_code == 404
     assert (await owner.post(f"/api/runs/{run_id}/share", json={"public": True})).status_code == 200
@@ -909,6 +921,18 @@ async def test_an_assistant_over_the_internet(
             given = {"check_id": found["check_id"], "issue_id": found["issues"][0]["id"]}
             told = (await assistant.call_tool("explain_issue", given)).content
             assert "repairs it" in told[0].text and told[1].type == "image"
+            assert found["also_in_english"] == []
+            # A mistake that the English page has too is listed, but does not lower the score.
+            await site.pool.execute(
+                """UPDATE runs SET report = jsonb_set(report, '{issues,0,also_in_source}', 'true')
+                   WHERE id = $1""",
+                found["check_id"],
+            )
+            again: Any = (
+                await assistant.call_tool("get_check", {"check_id": found["check_id"]})
+            ).structured_content
+            assert [i["id"] for i in again["also_in_english"]] == [given["issue_id"]]
+            assert given["issue_id"] not in [i["id"] for i in again["issues"]]
         assert "Last used" in (await me.get("/en/account")).text
         assert found["check_id"] in (await me.get("/en/runs")).text
 

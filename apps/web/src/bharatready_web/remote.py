@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
-from bharatready.mcp_server import SHOWN, Found, brief, explain, summarize
+from bharatready.mcp_server import ALSO, SHOWN, Found, also_in_english, brief, explain, summarize
 from bharatready.models import Report
 from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -55,6 +55,7 @@ class Check(BaseModel):
     )
     issues: list[Found] = []
     more_issues: int = Field(default=0, description="Issues that are only in the full report.")
+    also_in_english: list[Found] = Field(default=[], description=ALSO)
     not_loaded: list[str] = []
     full_report: str = Field(description="For the user, who has to be signed in to open it.")
 
@@ -170,6 +171,7 @@ class Remote:
         return Check(
             check_id=run["id"], status="done", summary=summarize(report), scores=report.scores(),
             issues=[brief(i) for i in issues[:SHOWN]], more_issues=max(0, len(issues) - SHOWN),
+            also_in_english=also_in_english(report),
             not_loaded=[f"{e.page}: {e.error}" for e in report.errors], full_report=link,
         )  # fmt: skip
 

@@ -373,8 +373,12 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/{ui}/")
     async def home(request: Request, ui: Ui, user: Visitor) -> Response:
         if user:
-            # Every way to sign in leads here. Somebody may be on the way to connect an assistant.
+            # Every way to sign in leads here. Somebody may be on the way to connect an assistant,
+            # or to a report.
+            run_id, since = request.session.pop("report", ["", 0])
             waiting = "connect" if waiting_wish(request) else "dashboard"
+            if waiting == "dashboard" and since > time.time() - 1800:
+                waiting = f"runs/{run_id}"
             return RedirectResponse(f"/{ui}/{waiting}", 302)
         return page(
             ui, "home.html", None, languages=[*LANGUAGES][1:],
@@ -463,7 +467,15 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/{ui}/runs/{run_id}")
     async def one_run(request: Request, ui: Ui, run_id: str, user: Visitor) -> Response:
-        run = await readable(request, run_id, user)
+        try:
+            run = await readable(request, run_id, user)
+        except HTTPException:
+            if user or not settings.can_sign_in or not re.fullmatch(r"[\w-]{1,40}", run_id, re.A):
+                raise
+            # An assistant gives this link to its user, who may not be signed in here. A report
+            # that does not exist gets the same answer, so addresses cannot be guessed.
+            request.session["report"] = [run_id, int(time.time())]
+            return RedirectResponse(f"/{ui}/sign-in", 302)
         report = Report.model_validate(run["report"]) if run["report"] else None
         values = report_values(report) if report else {}
         return page(
@@ -590,10 +602,12 @@ def create_app(settings: Settings) -> FastAPI:
         return -1 - secrets.randbits(62)
 
     async def enter(request: Request, user: int) -> None:
-        wish = request.session.get("connect")
+        # Only where the visitor was going stays.
+        kept: dict[str, Any] = {
+            k: request.session[k] for k in ("connect", "report") if k in request.session
+        }
         request.session.clear()
-        if wish:
-            request.session["connect"] = wish
+        request.session.update(kept)
         request.session["user"] = user
         request.session["version"] = await request.app.state.pool.fetchval(
             "SELECT version FROM users WHERE id = $1", user

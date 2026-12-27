@@ -62,6 +62,12 @@ ADVICE: dict[Kind, str] = {
 }
 
 
+ALSO = (
+    "Problems that the English page has too, so they are not the translation's fault and do not "
+    f"lower the score. At most {SHOWN}."
+)
+
+
 class Found(BaseModel):
     id: str = Field(description="Give this to explain_issue.")
     problem: str
@@ -80,6 +86,7 @@ class CheckResult(BaseModel):
     )
     issues: list[Found]
     more_issues: int = Field(description="Issues that are only in the full report.")
+    also_in_english: list[Found] = Field(description=ALSO)
     not_loaded: list[str]
     full_report: str
 
@@ -175,7 +182,7 @@ def build(
             raise ToolError(str(error)) from error
         path = write_report(report, here)
         issues = report.translation_issues()
-        for issue in issues:
+        for issue in report.issues:
             known[issue.fingerprint] = issue, here
             known.move_to_end(issue.fingerprint)
         while len(known) > KEPT:
@@ -185,6 +192,7 @@ def build(
             scores=report.scores(),
             issues=[brief(i) for i in issues[:SHOWN]],
             more_issues=max(0, len(issues) - SHOWN),
+            also_in_english=also_in_english(report),
             not_loaded=[f"{e.page}: {e.error}" for e in report.errors],
             full_report=str(path),
         )
@@ -260,6 +268,10 @@ def brief(issue: Issue) -> Found:
         detail=issue.detail, page=issue.page,
         tested_css_fix=issue.fix.css if issue.fix and issue.fix.verified else None,
     )  # fmt: skip
+
+
+def also_in_english(report: Report) -> list[Found]:
+    return [brief(i) for i in report.issues if i.also_in_source][:SHOWN]
 
 
 def explain(issue: Issue) -> str:

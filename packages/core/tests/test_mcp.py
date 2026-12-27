@@ -165,6 +165,7 @@ async def test_as_an_editor_uses_it(shop: ThreadingHTTPServer) -> None:
         assert not clean.is_error and clean.structured_content, words_of(clean)
         assert clean.structured_content["issues"] == []
         assert clean.structured_content["scores"] == {"hi": 100}
+        assert clean.structured_content["also_in_english"] == []
         assert steps and steps[-1] == 1
 
         broken = await client.call_tool("check_page", {"url": base + BUG})

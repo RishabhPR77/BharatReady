@@ -63,7 +63,7 @@ claude mcp add bharatready -- uvx "bharatready[mcp]" mcp
 
 | Tool | What it does |
 |---|---|
-| `check_page` | Opens a page at phone size in up to 4 languages and up to 10 pages. Returns the problems, a score for each language and CSS repairs that worked in the browser |
+| `check_page` | Opens a page at phone size in up to 4 languages and up to 10 pages. Returns the problems, a score for each language and CSS repairs that worked in the browser. Problems that the English page has too are listed apart |
 | `explain_issue` | Explains one problem: what it means, how to repair it, where it is in your code, with a picture |
 | `glossary_lookup` | Finds the words your company has approved for an English text |
 
