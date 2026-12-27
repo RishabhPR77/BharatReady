@@ -36,7 +36,7 @@ It is not perfect. The button's icons share one picture, and the taller button s
 | Sphinx | 16 | 21 | 0 | 0 | 0 | 0 |
 | Material for MkDocs | 8 | 3 | 0 | 0 | 0 | 0 |
 
-**Who decided what is right?** For 173 of the 200 reports, the project itself: the text is in its own list of texts to translate, and it was on the page in English. The other 27 were looked at one by one by an AI assistant, not by a native speaker. Some of them are written into a template, such as `alt="Search"` in Django, so no translator can reach them.
+**Who decided what is right?** For 173 of the 200 reports, the project itself: the text is in its own list of texts to translate, and it was on the page in English. The other 27 were looked at one by one by an AI assistant, not by a native speaker. Some of them are written into a template, such as `alt="Search"` in Django, so no translator can reach them. That one was [reported to Django](https://code.djangoproject.com/ticket/37676) on 27 December 2026.
 
 **What this does not prove:**
 
